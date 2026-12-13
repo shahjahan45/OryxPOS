@@ -1,0 +1,3285 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "POS API",
+    "version": "1.4.0"
+  },
+  "servers": [
+    {
+      "url": "/"
+    }
+  ],
+  "components": {
+    "securitySchemes": {
+      "session": {
+        "type": "apiKey",
+        "in": "cookie",
+        "name": "pos_session"
+      }
+    },
+    "schemas": {
+      "Error": {
+        "type": "object",
+        "properties": {
+          "success": {
+            "const": false
+          },
+          "error": {
+            "type": "object",
+            "properties": {
+              "code": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              },
+              "details": {},
+              "request_id": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "security": [
+    {
+      "session": []
+    }
+  ],
+  "paths": {
+    "/api/v1/account/preferences": {
+      "put": {
+        "summary": "`{ theme: light|dark|system, start_page: home|dashboard|pos, sidebar_collapsed }`",
+        "x-permission": "signed-in (checked in service)",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "`{ success: true, data }`"
+          },
+          "default": {
+            "description": "Error envelope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "description": "Validated by `preferencesSchema` in src/lib/schemas.ts",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/account/profile": {
+      "get": {
+        "summary": "Own name, email, phone, role, branches and preferences",
+        "x-permission": "signed-in (checked in service)",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "`{ success: true, data }`"
+          },
+          "default": {
+            "description": "Error envelope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "summary": "`{ name, email, phone }` (email must be unique)",
+        "x-permission": "signed-in (checked in service)",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "`{ success: true, data }`"
+          },
+          "default": {
+            "description": "Error envelope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "description": "Validated by `profileSchema` in src/lib/schemas.ts",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/account/sessions": {
+      "delete": {
+        "summary": "Sign out every other device",
+        "x-permission": "signed-in (checked in service)",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "`{ success: true, data }`"
+          },
+          "default": {
+            "description": "Error envelope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/account/two-factor": {
+      "post": {
+        "summary": "`action`: `start` (returns QR/secret), `confirm` `{code}`, `disable` `{password}`, `recovery_codes` `{password}`",
+        "x-permission": "signed-in (checked in service)",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "`{ success: true, data }`"
+          },
+          "default": {
+            "description": "Error envelope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "description": "Validated by an inline zod schema in the route",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/branch": {
+      "post": {
+        "summary": "Switch active branch",
+        "x-permission": "signed-in (checked in service)",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "`{ success: true, data }`"
+          },
+          "default": {
+            "description": "Error envelope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "description": "Validated by an inline zod schema in the route",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/change-password": {
+      "post": {
+        "summary": "Change own password",
+        "x-permission": "signed-in (checked in service)",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "`{ success: true, data }`"
+          },
+          "default": {
+            "description": "Error envelope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "description": "Validated by `changePasswordSchema` in src/lib/schemas.ts",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/forgot-password": {
+      "post": {
+        "summary": "`{ identifier }`; always answers 200; sends a reset link when email is configured",
+        "x-permission": "public",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "`{ success: true, data }`"
+          },
+          "default": {
+            "description": "Error envelope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [],
+        "requestBody": {
+          "description": "Validated by an inline zod schema in the route",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/login": {
+      "post": {
+        "summary": "Sign in (sets HttpOnly session cookie). `mode`: `backoffice` (default) or `pos` (cashier screen; a PIN is accepted here only, for non-admin accounts, when Settings > POS allows it). Errors `USE_CASHIER_LOGIN`, `NOT_A_CASHIER`, `NO_BACKOFFICE`. Returns `mfa_required: true` when the user has two-factor on",
+        "x-permission": "public",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "`{ success: true, data }`"
+          },
+          "default": {
+            "description": "Error envelope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [],
+        "requestBody": {
+          "description": "Validated by `loginSchema` in src/lib/schemas.ts",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/logout": {
+      "post": {
+        "summary": "Sign out",
+        "x-permission": "signed-in (checked in service)",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "`{ success: true, data }`"
+          },
+          "default": {
+            "description": "Error envelope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/me": {
+      "get": {
+        "summary": "Current user, permissions, branches",
+        "x-permission": "signed-in (checked in service)",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "`{ success: true, data }`"
+          },
+          "default": {
+            "description": "Error envelope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/mfa": {
+      "post": {
+        "summary": "Second sign-in step: `{ code }` (6-digit app code or a recovery code)",
+        "x-permission": "public",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "`{ success: true, data }`"
+          },
+          "default": {
+            "description": "Error envelope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [],
+        "requestBody": {
+          "description": "Validated by an inline zod schema in the route",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/reset-password": {
+      "post": {
+        "summary": "`{ token, password }`; token valid 30 minutes, single use",
+        "x-permission": "public",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "`{ success: true, data }`"
+          },
+          "default": {
+            "description": "Error envelope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [],
+        "requestBody": {
+          "description": "Validated by an inline zod schema in the route",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/branches/{id}/staff": {
+      "get": {
+        "summary": "Users with whether they are assigned to the branch",
+        "x-permission": "[branches.manage, users.view]",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "`{ success: true, data }`"
+          },
+          "default": {
+            "description": "Error envelope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "summary": "`{ user_ids: [] }` the branch's staff (only a Super Administrator assigns Super Administrators)",
+        "x-permission": "users.manage",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "`{ success: true, data }`"
+          },
+          "default": {
+            "description": "Error envelope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "description": "Validated by an inline zod schema in the route",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/branches/{id}/status": {
+      "post": {
+        "summary": "`{ active }` activate/deactivate (not the last active branch, not with open registers)",
+        "x-permission": "branches.manage",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "`{ success: true, data }`"
+          },
+          "default": {
+            "description": "Error envelope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "description": "Validated by an inline zod schema in the route",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/branding/logo": {
+      "post": {
+        "summary": "`{ data_url }` PNG/JPG/WebP/GIF up to 1 MB (content is checked; SVG refused); sets the business logo",
+        "x-permission": "settings.manage",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "`{ success: true, data }`"
+          },
+          "default": {
+            "description": "Error envelope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "description": "Validated by an inline zod schema in the route",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "summary": "Remove the business logo",
+        "x-permission": "settings.manage",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "`{ success: true, data }`"
+          },
+          "default": {
+            "description": "Error envelope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/commissions/categories": {
+      "put": {
+        "summary": "`{ rates: [{ category_id, commission_pct }] }`",
+        "x-permission": "settings.manage",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "`{ success: true, data }`"
+          },
+          "default": {
+            "description": "Error envelope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "description": "Validated by an inline zod schema in the route",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/currencies": {
+      "get": {
+        "summary": "Active currencies and rates",
+        "x-permission": "[settings.view, pos.sell]",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "`{ success: true, data }`"
+          },
+          "default": {
+            "description": "Error envelope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "summary": "Add a currency `{ code, name, symbol, decimals, rate, is_active }`",
+        "x-permission": "settings.manage",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "`{ success: true, data }`"
+          },
+          "default": {
+            "description": "Error envelope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "description": "Validated by `currencySchema` in src/lib/schemas.ts",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/currencies/{code}": {
+      "put": {
+        "summary": "Update rate/name",
+        "x-permission": "settings.manage",
+        "parameters": [
+          {
+            "name": "code",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "`{ success: true, data }`"
+          },
+          "default": {
+            "description": "Error envelope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "description": "Validated by `currencySchema` in src/lib/schemas.ts",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "summary": "Remove (deactivates when used by payments)",
+        "x-permission": "settings.manage",
+        "parameters": [
+          {
+            "name": "code",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "`{ success: true, data }`"
+          },
+          "default": {
+            "description": "Error envelope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/currencies/{code}/main": {
+      "post": {
+        "summary": "Make this the main currency `{ convert_prices }`; only before the first transaction (409 otherwise)",
+        "x-permission": "settings.manage",
+        "parameters": [
+          {
+            "name": "code",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "`{ success: true, data }`"
+          },
+          "default": {
+            "description": "Error envelope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "description": "Validated by an inline zod schema in the route",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/customers/search": {
+      "get": {
+        "summary": "GET /api/v1/customers/search",
+        "x-permission": "[customers.view, pos.sell]",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "`{ success: true, data }`"
+          },
+          "default": {
+            "description": "Error envelope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/customers/{id}/payments": {
+      "post": {
+        "summary": "POST /api/v1/customers/{id}/payments",
+        "x-permission": "customers.payment",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "`{ success: true, data }`"
+          },
+          "default": {
+            "description": "Error envelope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "description": "Validated by `customerPaymentSchema` in src/lib/schemas.ts",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/expenses": {
+      "post": {
+        "summary": "POST /api/v1/expenses",
+        "x-permission": "expenses.manage",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "`{ success: true, data }`"
+          },
+          "default": {
+            "description": "Error envelope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "description": "Validated by `expenseSchema` in src/lib/schemas.ts",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/expenses/{id}/void": {
+      "post": {
+        "summary": "POST /api/v1/expenses/{id}/void",
+        "x-permission": "expenses.manage",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "`{ success: true, data }`"
+          },
+          "default": {
+            "description": "Error envelope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/inventory/adjustments": {
+      "post": {
+        "summary": "POST /api/v1/inventory/adjustments",
+        "x-permission": "inventory.adjust",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "`{ success: true, data }`"
+          },
+          "default": {
+            "description": "Error envelope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "description": "Validated by `adjustmentSchema` in src/lib/schemas.ts",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/inventory/transfers": {
+      "post": {
+        "summary": "POST /api/v1/inventory/transfers",
+        "x-permission": "inventory.transfer",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "`{ success: true, data }`"
+          },
+          "default": {
+            "description": "Error envelope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "description": "Validated by `transferSchema` in src/lib/schemas.ts",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/inventory/transfers/{id}/cancel": {
+      "post": {
+        "summary": "POST /api/v1/inventory/transfers/{id}/cancel",
+        "x-permission": "inventory.transfer",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "`{ success: true, data }`"
+          },
+          "default": {
+            "description": "Error envelope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/inventory/transfers/{id}/receive": {
+      "post": {
+        "summary": "POST /api/v1/inventory/transfers/{id}/receive",
+        "x-permission": "inventory.transfer",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "`{ success: true, data }`"
+          },
+          "default": {
+            "description": "Error envelope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/pos/authorize": {
+      "post": {
+        "summary": "`{ action: remove_line | cancel_bill, product?, qty?, amount?, approval? }` checks the right to remove items or cancel a bill (manager PIN `approval` when required) and writes the audit log",
+        "x-permission": "pos.sell",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "`{ success: true, data }`"
+          },
+          "default": {
+            "description": "Error envelope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "description": "Validated by an inline zod schema in the route",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/pos/catalog": {
+      "get": {
+        "summary": "POS catalogue (products, stock, settings, registers) for offline cache",
+        "x-permission": "pos.sell",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "`{ success: true, data }`"
+          },
+          "default": {
+            "description": "Error envelope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/pos/checkout": {
+      "post": {
+        "summary": "Sell. Optional `currency_code` bills in another active currency; payments in that currency carry `currency_code` + `foreign_amount`. Response adds `currency_code`, `doc_grand_total`, `doc_change`",
+        "x-permission": "[pos.sell, sales.payment]",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "`{ success: true, data }`"
+          },
+          "default": {
+            "description": "Error envelope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "description": "Validated by `checkoutSchema` in src/lib/schemas.ts",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/pos/context": {
+      "get": {
+        "summary": "Supermarket POS start-up data without the product list: branch, registers (with `pos_mode` and receipt/invoice/label printers), printers, payment methods, currencies, settings (`pos`, `barcode`, receipt design), open session",
+        "x-permission": "pos.sell",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "`{ success: true, data }`"
+          },
+          "default": {
+            "description": "Error envelope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/pos/held-carts": {
+      "get": {
+        "summary": "GET /api/v1/pos/held-carts",
+        "x-permission": "pos.hold",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "`{ success: true, data }`"
+          },
+          "default": {
+            "description": "Error envelope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "summary": "POST /api/v1/pos/held-carts",
+        "x-permission": "pos.hold",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "`{ success: true, data }`"
+          },
+          "default": {
+            "description": "Error envelope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "description": "Validated by `holdSchema` in src/lib/schemas.ts",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/pos/held-carts/{id}": {
+      "post": {
+        "summary": "POST /api/v1/pos/held-carts/{id}",
+        "x-permission": "pos.hold",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "`{ success: true, data }`"
+          },
+          "default": {
+            "description": "Error envelope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "description": "Validated by an inline zod schema in the route",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/pos/home": {
+      "get": {
+        "summary": "POS home: user and role, branch, registers, own open shift with totals by method, today's own sales, count, items, sales by hour, recent sales, held bills, default till",
+        "x-permission": "pos.sell",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "`{ success: true, data }`"
+          },
+          "default": {
+            "description": "Error envelope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/pos/products": {
+      "get": {
+        "summary": "Server-side product search for the till: `?q=` (name, SKU or part of a barcode; exact code first), `category`, `page`, `per` (max 50). Returns `{ rows, total, page, per, pages }`",
+        "x-permission": "pos.sell",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "`{ success: true, data }`"
+          },
+          "default": {
+            "description": "Error envelope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/pos/scan": {
+      "get": {
+        "summary": "`?code=` barcode, SKU or weighing-scale label. Returns `{ product, qty, scale }`. Errors 404 `UNKNOWN_BARCODE`, 422 `CHOOSE_VARIANT`, 422 `SCALE_LABEL_INVALID`",
+        "x-permission": "pos.sell",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "`{ success: true, data }`"
+          },
+          "default": {
+            "description": "Error envelope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/printers/{id}/raw": {
+      "post": {
+        "summary": "`{ data: base64 ESC/POS, sale_id?, test? }` sends bytes to a network (LAN, private addresses only) or shared Windows printer",
+        "x-permission": "[pos.sell, sales.view, branches.manage, settings.manage]",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "`{ success: true, data }`"
+          },
+          "default": {
+            "description": "Error envelope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "description": "Validated by an inline zod schema in the route",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/products": {
+      "post": {
+        "summary": "POST /api/v1/products",
+        "x-permission": "products.manage",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "`{ success: true, data }`"
+          },
+          "default": {
+            "description": "Error envelope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "description": "Validated by `productSchema` in src/lib/schemas.ts",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/products/lookup": {
+      "get": {
+        "summary": "GET /api/v1/products/lookup",
+        "x-permission": "[products.view, pos.sell]",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "`{ success: true, data }`"
+          },
+          "default": {
+            "description": "Error envelope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/products/search": {
+      "get": {
+        "summary": "GET /api/v1/products/search",
+        "x-permission": "[products.view, pos.sell, purchases.create, inventory.adjust, inventory.transfer]",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "`{ success: true, data }`"
+          },
+          "default": {
+            "description": "Error envelope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/products/{id}": {
+      "put": {
+        "summary": "PUT /api/v1/products/{id}",
+        "x-permission": "products.manage",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "`{ success: true, data }`"
+          },
+          "default": {
+            "description": "Error envelope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "description": "Validated by `productSchema` in src/lib/schemas.ts",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "summary": "DELETE /api/v1/products/{id}",
+        "x-permission": "products.manage",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "`{ success: true, data }`"
+          },
+          "default": {
+            "description": "Error envelope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/products/{id}/batches": {
+      "get": {
+        "summary": "Batches with quantity and expiry for the active branch",
+        "x-permission": "[products.view, inventory.adjust, inventory.view]",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "`{ success: true, data }`"
+          },
+          "default": {
+            "description": "Error envelope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/products/{id}/restore": {
+      "post": {
+        "summary": "POST /api/v1/products/{id}/restore",
+        "x-permission": "products.manage",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "`{ success: true, data }`"
+          },
+          "default": {
+            "description": "Error envelope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/products/{id}/variants": {
+      "post": {
+        "summary": "`{ labels: [\"M / Black\", \u2026], selling_price?, cost_price? }` creates variants of a parent",
+        "x-permission": "products.manage",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "`{ success: true, data }`"
+          },
+          "default": {
+            "description": "Error envelope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "description": "Validated by an inline zod schema in the route",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/purchase-orders": {
+      "get": {
+        "summary": "List; filters `status`, `supplier_id`",
+        "x-permission": "purchases.view",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "`{ success: true, data }`"
+          },
+          "default": {
+            "description": "Error envelope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "summary": "Create (status `draft` or `ordered`)",
+        "x-permission": "purchases.create",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "`{ success: true, data }`"
+          },
+          "default": {
+            "description": "Error envelope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "description": "Validated by `purchaseOrderSchema` in src/lib/schemas.ts",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/purchase-orders/{id}": {
+      "get": {
+        "summary": "Order with items, received quantities and deliveries",
+        "x-permission": "purchases.view",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "`{ success: true, data }`"
+          },
+          "default": {
+            "description": "Error envelope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "summary": "Edit a draft",
+        "x-permission": "purchases.create",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "`{ success: true, data }`"
+          },
+          "default": {
+            "description": "Error envelope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "description": "Validated by `purchaseOrderSchema` in src/lib/schemas.ts",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/purchase-orders/{id}/email": {
+      "post": {
+        "summary": "Email the order to the supplier `{ to? }`",
+        "x-permission": "purchases.view",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "`{ success: true, data }`"
+          },
+          "default": {
+            "description": "Error envelope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "description": "Validated by an inline zod schema in the route",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/purchase-orders/{id}/status": {
+      "post": {
+        "summary": "`{ action: order | cancel | close }` (close = close short)",
+        "x-permission": "purchases.create",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "`{ success: true, data }`"
+          },
+          "default": {
+            "description": "Error envelope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "description": "Validated by an inline zod schema in the route",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/purchases": {
+      "post": {
+        "summary": "Record goods received; items may carry `batch_no`, `mfg_date`, `expiry_date`, `po_item_id`; body may carry `purchase_order_id`",
+        "x-permission": "purchases.create",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "`{ success: true, data }`"
+          },
+          "default": {
+            "description": "Error envelope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "description": "Validated by `purchaseSchema` in src/lib/schemas.ts",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/purchases/{id}/payments": {
+      "post": {
+        "summary": "POST /api/v1/purchases/{id}/payments",
+        "x-permission": "purchases.payment",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "`{ success: true, data }`"
+          },
+          "default": {
+            "description": "Error envelope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "description": "Validated by `purchasePaymentSchema` in src/lib/schemas.ts",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/purchases/{id}/returns": {
+      "post": {
+        "summary": "POST /api/v1/purchases/{id}/returns",
+        "x-permission": "purchases.return",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "`{ success: true, data }`"
+          },
+          "default": {
+            "description": "Error envelope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "description": "Validated by `purchaseReturnSchema` in src/lib/schemas.ts",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/register-sessions/open": {
+      "post": {
+        "summary": "POST /api/v1/register-sessions/open",
+        "x-permission": "pos.register",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "`{ success: true, data }`"
+          },
+          "default": {
+            "description": "Error envelope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "description": "Validated by `openRegisterSchema` in src/lib/schemas.ts",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/register-sessions/{id}/cash-movements": {
+      "post": {
+        "summary": "POST /api/v1/register-sessions/{id}/cash-movements",
+        "x-permission": "pos.register",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "`{ success: true, data }`"
+          },
+          "default": {
+            "description": "Error envelope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "description": "Validated by `cashMovementSchema` in src/lib/schemas.ts",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/register-sessions/{id}/close": {
+      "post": {
+        "summary": "POST /api/v1/register-sessions/{id}/close",
+        "x-permission": "[pos.register, registers.view]",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "`{ success: true, data }`"
+          },
+          "default": {
+            "description": "Error envelope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "description": "Validated by `closeRegisterSchema` in src/lib/schemas.ts",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/register-sessions/{id}/summary": {
+      "get": {
+        "summary": "GET /api/v1/register-sessions/{id}/summary",
+        "x-permission": "[pos.register, registers.view]",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "`{ success: true, data }`"
+          },
+          "default": {
+            "description": "Error envelope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/reminders": {
+      "get": {
+        "summary": "Own and branch reminders (`?done=1` for finished ones) plus live system alerts (low stock, expiry, unpaid bills) the user may see",
+        "x-permission": "signed-in (checked in service)",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "`{ success: true, data }`"
+          },
+          "default": {
+            "description": "Error envelope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "summary": "`{ title, note?, due_at, repeat: none/daily/weekly/monthly, assigned_to?, all_branches? }`",
+        "x-permission": "signed-in (checked in service)",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "`{ success: true, data }`"
+          },
+          "default": {
+            "description": "Error envelope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "description": "Validated by `reminderSchema` in src/lib/schemas.ts",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/reminders/summary": {
+      "get": {
+        "summary": "Count and latest due reminders and alerts for the bell",
+        "x-permission": "[dashboard.view, pos.sell]",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "`{ success: true, data }`"
+          },
+          "default": {
+            "description": "Error envelope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/reminders/{id}": {
+      "put": {
+        "summary": "Edit a reminder",
+        "x-permission": "signed-in (checked in service)",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "`{ success: true, data }`"
+          },
+          "default": {
+            "description": "Error envelope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "description": "Validated by `reminderSchema` in src/lib/schemas.ts",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "summary": "Delete a reminder",
+        "x-permission": "signed-in (checked in service)",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "`{ success: true, data }`"
+          },
+          "default": {
+            "description": "Error envelope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/reminders/{id}/done": {
+      "post": {
+        "summary": "Mark done; a repeating reminder moves to its next future date",
+        "x-permission": "[dashboard.view, pos.sell]",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "`{ success: true, data }`"
+          },
+          "default": {
+            "description": "Error envelope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/reminders/{id}/snooze": {
+      "post": {
+        "summary": "`{ minutes }` push the due time forward",
+        "x-permission": "[dashboard.view, pos.sell]",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "`{ success: true, data }`"
+          },
+          "default": {
+            "description": "Error envelope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "description": "Validated by an inline zod schema in the route",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/reports/{key}": {
+      "get": {
+        "summary": "Run a report: ?from&to&branch=current\\|all\\|id&group&format=json\\|csv\\|xlsx",
+        "x-permission": "signed-in (checked in service)",
+        "parameters": [
+          {
+            "name": "key",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "`{ success: true, data }`"
+          },
+          "default": {
+            "description": "Error envelope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/resources/{name}": {
+      "get": {
+        "summary": "Generic CRUD: categories, brands, units, tax_rates, payment_methods, branches, registers, printers, expense_categories, customers, suppliers",
+        "x-permission": "signed-in (checked in service)",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "`{ success: true, data }`"
+          },
+          "default": {
+            "description": "Error envelope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "summary": "Generic CRUD: categories, brands, units, tax_rates, payment_methods, branches, registers, printers, expense_categories, customers, suppliers",
+        "x-permission": "signed-in (checked in service)",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "`{ success: true, data }`"
+          },
+          "default": {
+            "description": "Error envelope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/resources/{name}/{id}": {
+      "put": {
+        "summary": "PUT /api/v1/resources/{name}/{id}",
+        "x-permission": "signed-in (checked in service)",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "`{ success: true, data }`"
+          },
+          "default": {
+            "description": "Error envelope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "summary": "DELETE /api/v1/resources/{name}/{id}",
+        "x-permission": "signed-in (checked in service)",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "`{ success: true, data }`"
+          },
+          "default": {
+            "description": "Error envelope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/roles": {
+      "post": {
+        "summary": "POST /api/v1/roles",
+        "x-permission": "roles.manage",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "`{ success: true, data }`"
+          },
+          "default": {
+            "description": "Error envelope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "description": "Validated by `roleSchema` in src/lib/schemas.ts",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/roles/{id}": {
+      "put": {
+        "summary": "PUT /api/v1/roles/{id}",
+        "x-permission": "roles.manage",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "`{ success: true, data }`"
+          },
+          "default": {
+            "description": "Error envelope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "description": "Validated by `roleSchema` in src/lib/schemas.ts",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "summary": "DELETE /api/v1/roles/{id}",
+        "x-permission": "roles.manage",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "`{ success: true, data }`"
+          },
+          "default": {
+            "description": "Error envelope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/sales/lookup": {
+      "get": {
+        "summary": "GET /api/v1/sales/lookup",
+        "x-permission": "[sales.view, sales.view_own, pos.sell]",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "`{ success: true, data }`"
+          },
+          "default": {
+            "description": "Error envelope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/sales/{id}/email": {
+      "post": {
+        "summary": "Email the receipt `{ to }`",
+        "x-permission": "[sales.view, sales.view_own, pos.sell]",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "`{ success: true, data }`"
+          },
+          "default": {
+            "description": "Error envelope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "description": "Validated by an inline zod schema in the route",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/sales/{id}/payments": {
+      "post": {
+        "summary": "POST /api/v1/sales/{id}/payments",
+        "x-permission": "sales.payment",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "`{ success: true, data }`"
+          },
+          "default": {
+            "description": "Error envelope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "description": "Validated by `salePaymentSchema` in src/lib/schemas.ts",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/sales/{id}/pdf": {
+      "get": {
+        "summary": "Invoice PDF download, `?format=a4|a5`",
+        "x-permission": "[sales.view, sales.view_own, pos.sell, portal.access]",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "`{ success: true, data }`"
+          },
+          "default": {
+            "description": "Error envelope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/sales/{id}/prints": {
+      "post": {
+        "summary": "Log a print `{ format: thermal|a4|a5|escpos|pdf }` (later prints are marked COPY)",
+        "x-permission": "signed-in (checked in service)",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "`{ success: true, data }`"
+          },
+          "default": {
+            "description": "Error envelope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "description": "Validated by an inline zod schema in the route",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/sales/{id}/receipt": {
+      "get": {
+        "summary": "Receipt data in the bill currency plus the bill design (previews, ESC/POS)",
+        "x-permission": "[sales.view, sales.view_own, pos.sell]",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "`{ success: true, data }`"
+          },
+          "default": {
+            "description": "Error envelope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/sales/{id}/returns": {
+      "post": {
+        "summary": "POST /api/v1/sales/{id}/returns",
+        "x-permission": "[sales.return, pos.sell]",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "`{ success: true, data }`"
+          },
+          "default": {
+            "description": "Error envelope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "description": "Validated by `returnSchema` in src/lib/schemas.ts",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/sales/{id}/void": {
+      "post": {
+        "summary": "POST /api/v1/sales/{id}/void",
+        "x-permission": "sales.void",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "`{ success: true, data }`"
+          },
+          "default": {
+            "description": "Error envelope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "description": "Validated by `voidSchema` in src/lib/schemas.ts",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/search": {
+      "get": {
+        "summary": "Global search `?q=` (products, customers, sales, suppliers, pages); results limited by permissions. Used by the Ctrl+K palette",
+        "x-permission": "signed-in (checked in service)",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "`{ success: true, data }`"
+          },
+          "default": {
+            "description": "Error envelope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/settings/email-test": {
+      "post": {
+        "summary": "Send a test email `{ to }`",
+        "x-permission": "settings.manage",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "`{ success: true, data }`"
+          },
+          "default": {
+            "description": "Error envelope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "description": "Validated by an inline zod schema in the route",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/settings/sequences": {
+      "put": {
+        "summary": "PUT /api/v1/settings/sequences",
+        "x-permission": "settings.manage",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "`{ success: true, data }`"
+          },
+          "default": {
+            "description": "Error envelope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "description": "Validated by an inline zod schema in the route",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/settings/{group}": {
+      "put": {
+        "summary": "PUT /api/v1/settings/{group}",
+        "x-permission": "settings.manage",
+        "parameters": [
+          {
+            "name": "group",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "`{ success: true, data }`"
+          },
+          "default": {
+            "description": "Error envelope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/statements/{kind}/{id}/email": {
+      "post": {
+        "summary": "`kind` = customer or supplier; `{ to?, from?, to_date? }`",
+        "x-permission": "[customers.view, suppliers.view]",
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "`{ success: true, data }`"
+          },
+          "default": {
+            "description": "Error envelope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "description": "Validated by an inline zod schema in the route",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/suppliers/{id}/payments": {
+      "post": {
+        "summary": "POST /api/v1/suppliers/{id}/payments",
+        "x-permission": "purchases.payment",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "`{ success: true, data }`"
+          },
+          "default": {
+            "description": "Error envelope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "description": "Validated by `purchasePaymentSchema` in src/lib/schemas.ts",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/sync/push": {
+      "post": {
+        "summary": "Upload queued offline sales in order",
+        "x-permission": "pos.sell",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "`{ success: true, data }`"
+          },
+          "default": {
+            "description": "Error envelope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "description": "Validated by an inline zod schema in the route",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/system/backup": {
+      "get": {
+        "summary": "Stream a pg_dump SQL backup",
+        "x-permission": "system.manage",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "`{ success: true, data }`"
+          },
+          "default": {
+            "description": "Error envelope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/system/health": {
+      "get": {
+        "summary": "Liveness and DB check (public)",
+        "x-permission": "public",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "`{ success: true, data }`"
+          },
+          "default": {
+            "description": "Error envelope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": []
+      }
+    },
+    "/api/v1/users": {
+      "post": {
+        "summary": "POST /api/v1/users",
+        "x-permission": "users.manage",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "`{ success: true, data }`"
+          },
+          "default": {
+            "description": "Error envelope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "description": "Validated by `userSchema` in src/lib/schemas.ts",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/users/{id}": {
+      "put": {
+        "summary": "PUT /api/v1/users/{id}",
+        "x-permission": "users.manage",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "`{ success: true, data }`"
+          },
+          "default": {
+            "description": "Error envelope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "description": "Validated by `userSchema` in src/lib/schemas.ts",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/users/{id}/revoke-sessions": {
+      "post": {
+        "summary": "POST /api/v1/users/{id}/revoke-sessions",
+        "x-permission": "users.manage",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "`{ success: true, data }`"
+          },
+          "default": {
+            "description": "Error envelope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/users/{id}/two-factor": {
+      "delete": {
+        "summary": "Admin reset of a user's two-factor",
+        "x-permission": "users.manage",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "`{ success: true, data }`"
+          },
+          "default": {
+            "description": "Error envelope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/users/{id}/unlock": {
+      "post": {
+        "summary": "POST /api/v1/users/{id}/unlock",
+        "x-permission": "users.manage",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "`{ success: true, data }`"
+          },
+          "default": {
+            "description": "Error envelope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

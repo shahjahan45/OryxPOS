@@ -1,0 +1,31 @@
+# Quick start:  cp .env.example .env  (edit passwords)  &&  docker compose up -d --build
+#               docker compose exec app npx tsx scripts/create-admin.ts
+services:
+  db:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: pos
+      POSTGRES_USER: pos
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change_me}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U pos -d pos"]
+      interval: 5s
+      retries: 20
+
+  app:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    env_file: .env
+    environment:
+      DATABASE_URL: postgres://pos:${POSTGRES_PASSWORD:-change_me}@db:5432/pos
+    ports:
+      - "3000:3000"
+
+volumes:
+  pgdata:
