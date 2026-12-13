@@ -49,6 +49,7 @@ Request bodies are validated with the zod schemas in `src/lib/schemas.ts` (named
 | POST | `/api/v1/currencies/{code}/main` | settings.manage | inline | Make this the main currency `{ convert_prices }`; only before the first transaction (409 otherwise) |
 | GET | `/api/v1/customers/search` | [customers.view, pos.sell] | – |  |
 | POST | `/api/v1/customers/{id}/payments` | customers.payment | customerPaymentSchema |  |
+| GET | `/api/v1/digital-receipts` | sales.view | – | v1.5: history for the active branch `?from&to&status&q&page&per`, with `summary` (bills, sales, paperless, failed, views) |
 | POST | `/api/v1/expenses` | expenses.manage | expenseSchema |  |
 | POST | `/api/v1/expenses/{id}/void` | expenses.manage | – |  |
 | POST | `/api/v1/inventory/adjustments` | inventory.adjust | adjustmentSchema |  |
@@ -103,6 +104,8 @@ Request bodies are validated with the zod schemas in `src/lib/schemas.ts` (named
 | PUT | `/api/v1/roles/{id}` | roles.manage | roleSchema |  |
 | DELETE | `/api/v1/roles/{id}` | roles.manage | – |  |
 | GET | `/api/v1/sales/lookup` | [sales.view, sales.view_own, pos.sell] | – |  |
+| GET | `/api/v1/sales/{id}/digital-receipt` | [pos.sell, sales.view, sales.view_own] | – | v1.5: digital bills already sent for the sale |
+| POST | `/api/v1/sales/{id}/digital-receipt` | [pos.sell, sales.view, sales.view_own] | inline | v1.5: `{ phone, save_to_customer? }` sends the digital bill on WhatsApp. Click-to-send returns `wa_url` (open it; the cashier presses Send); automatic mode sends the PDF through the WhatsApp Business API and returns `status: sent`. Errors 422 bad number, 409 `DIGITAL_BILLS_OFF` / `WHATSAPP_NOT_SET_UP`, 502 `WHATSAPP_FAILED` |
 | POST | `/api/v1/sales/{id}/email` | [sales.view, sales.view_own, pos.sell] | inline | Email the receipt `{ to }` |
 | POST | `/api/v1/sales/{id}/payments` | sales.payment | salePaymentSchema |  |
 | GET | `/api/v1/sales/{id}/pdf` | [sales.view, sales.view_own, pos.sell, portal.access] | – | Invoice PDF download, `?format=a4\|a5` |
@@ -113,6 +116,7 @@ Request bodies are validated with the zod schemas in `src/lib/schemas.ts` (named
 | GET | `/api/v1/search` | signed-in (checked in service) | – | Global search `?q=` (products, customers, sales, suppliers, pages); results limited by permissions. Used by the Ctrl+K palette |
 | POST | `/api/v1/settings/email-test` | settings.manage | inline | Send a test email `{ to }` |
 | PUT | `/api/v1/settings/sequences` | settings.manage | inline |  |
+| POST | `/api/v1/settings/whatsapp-test` | settings.manage | inline | v1.5: `{ phone }` sends (API) or prepares (click-to-send) a sample bill |
 | PUT | `/api/v1/settings/{group}` | settings.manage | – |  |
 | POST | `/api/v1/statements/{kind}/{id}/email` | [customers.view, suppliers.view] | inline | `kind` = customer or supplier; `{ to?, from?, to_date? }` |
 | POST | `/api/v1/suppliers/{id}/payments` | purchases.payment | purchasePaymentSchema |  |
@@ -183,3 +187,10 @@ Paying exactly the bill-currency total always settles the sale exactly (no one-c
 When Settings > Security requires two-factor for administrators, an administrator without it
 gets `mfa_setup_required: true` and every other API call answers 403 until it is set up through
 `/account/two-factor`.
+
+## Public pages (no sign-in, v1.5)
+
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/bill/{token}` | The customer's digital bill. The token is a 24-character secret from the WhatsApp message; only its SHA-256 hash is stored. Expired links answer "expired". Not indexed. |
+| GET | `/bill/{token}/pdf` | The same bill as an A4 PDF (30 requests a minute per address) |

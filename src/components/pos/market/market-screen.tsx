@@ -23,7 +23,8 @@ import { parseScanInput } from "@/lib/domain/barcode";
 import { formatMoney, formatQty } from "@/lib/format";
 import { makeT } from "@/lib/i18n/messages";
 import { devicePrinterId, setDevicePrinterId, shouldAutoPrint, printSale, resolvePrinter } from "@/components/receipt/printing";
-import { emptyCart, type Cart, type CartLine, type Catalog, type CatCustomer, type CatProduct, type QueuedSale } from "../types";
+import { emptyCart, type Cart, type CartLine, type Catalog, type CatCustomer, type CatProduct, type QueuedSale, type ReceiptChoice } from "../types";
+import { DigitalBillPanel } from "../digital-bill";
 import { enqueue, readQueue, syncQueue, writeQueue } from "../offline-queue";
 import { PosTextProvider } from "../pos-text";
 import {
@@ -37,7 +38,11 @@ const CACHE_MAX = 3000;
 
 type DialogName = "pay" | "customer" | "discount" | "hold" | "held" | "help" | "sync" | "cash" | "return" | "search" | "weight" | null;
 interface Feedback { key: number; kind: "ok" | "error" | "info"; title: string; detail?: string }
-interface LastSale { id?: number; invoice_no: string; total: number; change: number; balance: number; offline?: boolean; printed: boolean; method: string }
+interface LastSale {
+  id?: number; invoice_no: string; total: number; change: number; balance: number; offline?: boolean; printed: boolean; method: string;
+  /** v1.5: digital bill asked on the payment screen, and the selected customer's phone. */
+  digital?: { phone: string; paperless: boolean } | null; customerPhone?: string | null;
+}
 type PendingRemoval = { kind: "line"; index: number; qty: number | null } | { kind: "bill" };
 
 export const MARKET_SHORTCUTS: [string, string][] = [
@@ -45,6 +50,7 @@ export const MARKET_SHORTCUTS: [string, string][] = [
   ["Q", "Type the quantity of the chosen line"], ["Del", "Remove the chosen line"], ["Ctrl+Del", "Cancel the whole bill"],
   ["F3", "Customer"], ["F4", "Bill discount"], ["F6 / F7", "Hold bill / held bills"], ["F8", "Return / refund"],
   ["F9", "Payment (cash with change, split, other methods)"], ["F10", "Cash, exact amount"], ["F11", "Card, exact amount"],
+  ["Alt+W", "Send the last bill on WhatsApp (digital bill)"],
   ["Alt+1 … Alt+4 / Alt+N", "Switch bill / new bill"], ["Ctrl+P", "Reprint last receipt"], ["Esc", "Clear the scan field / close"],
 ];
 
@@ -115,6 +121,7 @@ export function MarketScreen() {
   const [searchSeed, setSearchSeed] = React.useState("");
   const [editLine, setEditLine] = React.useState<number | null>(null);
   const [approval, setApproval] = React.useState<{ reason: string; payments: PaymentOut[]; account: boolean } | null>(null);
+  const receiptRef = React.useRef<ReceiptChoice>({ mode: "paper", phone: "" });
   const [removal, setRemoval] = React.useState<{ reason: string; pending: PendingRemoval } | null>(null);
   const [weighed, setWeighed] = React.useState<{ product: CatProduct; qty: string } | null>(null);
   const [busy, setBusy] = React.useState(false);
@@ -124,6 +131,7 @@ export function MarketScreen() {
   const [printerId, setPrinterIdState] = React.useState<number | null>(null);
   const [lookups, setLookups] = React.useState(0);
   const scanRef = React.useRef<HTMLInputElement>(null);
+  const focusScan = React.useCallback(() => { setTimeout(() => scanRef.current?.focus(), 30); }, []);
   const scanQueue = React.useRef<string[]>([]);
   const processing = React.useRef(false);
   const cartRef = React.useRef(cart);
@@ -349,8 +357,12 @@ export function MarketScreen() {
   // ---------- checkout
   const cashMethod = catalog?.methods.find((m) => m.type === "cash") ?? null;
   const cardMethod = catalog?.methods.find((m) => m.type === "card") ?? null;
-  const doCheckout = async (payments: PaymentOut[], account: boolean, approvalCreds?: { username: string; secret: string }) => {
+  const doCheckout = async (payments: PaymentOut[], account: boolean, approvalCreds?: { username: string; secret: string }, receipt: ReceiptChoice = { mode: "paper", phone: "" }) => {
     if (!catalog || !cart.lines.length || busy) return;
+    receiptRef.current = receipt;
+    const wantsDigital = !!settings?.digital_receipt?.enabled && receipt.mode !== "paper";
+    const digital = wantsDigital ? { phone: receipt.phone, paperless: receipt.mode === "digital" } : null;
+    const customerPhone = customer && !customer.is_walk_in ? customer.phone : null;
     const clientUuid = crypto.randomUUID();
     const payload = {
       client_uuid: clientUuid, register_id: myRegister?.id ?? null, customer_id: customer && !customer.is_walk_in ? customer.id : null,
@@ -364,8 +376,9 @@ export function MarketScreen() {
     try {
       // Idempotency-Key: a double click or a retry after a time-out never records the sale twice
       const r = await api<{ id: number; invoice_no: string; grand_total: number; change: number; balance_due: number }>("POST", "/api/v1/pos/checkout", payload, { "Idempotency-Key": clientUuid });
-      const autoPrint = shouldAutoPrint(printer, settings?.receipt.auto_print);
-      setLastSale({ id: r.id, invoice_no: r.invoice_no, total: r.grand_total, change: r.change, balance: r.balance_due, printed: autoPrint, method: methodName });
+      // a digital-only bill saves the paper: no automatic print
+      const autoPrint = receipt.mode !== "digital" && shouldAutoPrint(printer, settings?.receipt.auto_print);
+      setLastSale({ id: r.id, invoice_no: r.invoice_no, total: r.grand_total, change: r.change, balance: r.balance_due, printed: autoPrint, method: methodName, digital, customerPhone });
       setDialog(null); setApproval(null);
       setCart(emptyCart(null)); setSel(-1);
       flashFeedback("ok", `Sale ${r.invoice_no} completed`, r.change > 0 ? `Change ${formatMoney(r.change, currency)}` : undefined);
@@ -378,7 +391,7 @@ export function MarketScreen() {
         const offlineNo = `OFF-${myRegister?.id ?? 0}-${Date.now().toString(36).toUpperCase()}-${n}`;
         enqueue({ client_uuid: clientUuid, payload: { ...payload, source: "offline", offline_receipt_no: offlineNo, offline_created_at: new Date().toISOString(), approval: null }, offline_receipt_no: offlineNo, created_at: new Date().toISOString(), total: totals.total, attempts: 0 });
         const paid = payments.reduce((a, p) => a + p.amount, 0);
-        setLastSale({ invoice_no: offlineNo, total: totals.total, change: Math.max(0, paid - totals.total), balance: Math.max(0, totals.total - paid), offline: true, printed: false, method: methodName });
+        setLastSale({ invoice_no: offlineNo, total: totals.total, change: Math.max(0, paid - totals.total), balance: Math.max(0, totals.total - paid), offline: true, printed: false, method: methodName, digital, customerPhone });
         setDialog(null); setCart(emptyCart(null)); setSel(-1);
       } else {
         if (sound) beepError();
@@ -445,6 +458,14 @@ export function MarketScreen() {
       if (k === "F10") { e.preventDefault(); quickPay("cash"); return; }
       if (k === "F11") { e.preventDefault(); quickPay("card"); return; }
       if ((e.ctrlKey || e.metaKey) && k.toLowerCase() === "p") { e.preventDefault(); if (lastSale?.id) void doPrint(lastSale.id); return; }
+      if (e.altKey && k.toLowerCase() === "w") {
+        // digital bill of the last sale: send when a number is filled in, otherwise type the number
+        e.preventDefault();
+        const phone = document.querySelector<HTMLInputElement>('[data-testid="market-last-sale"] [data-testid="digital-bill-phone"]');
+        const send = document.querySelector<HTMLButtonElement>('[data-testid="market-last-sale"] [data-testid="digital-bill-send"]');
+        if (phone && !phone.value.trim()) phone.focus(); else send?.click();
+        return;
+      }
       if (inOther) return;
       if ((e.ctrlKey || e.metaKey) && k === "Delete") { e.preventDefault(); if (n) void requestRemoval({ kind: "bill" }); return; }
       if (k === "ArrowDown" && n) { e.preventDefault(); setSel((s) => Math.min(n - 1, s < 0 ? n - 1 : s + 1)); return; }
@@ -697,6 +718,11 @@ export function MarketScreen() {
                     </div>
                   )}
                   {lastSale.printed && <p className="mt-2 text-xs text-muted">Receipt sent to {printer?.name ?? "the print dialog"} automatically.</p>}
+                  {lastSale.digital?.paperless && !lastSale.printed && <p className="mt-2 text-xs text-emerald-700 dark:text-emerald-400">Paperless sale: no receipt printed.</p>}
+                  {settings?.digital_receipt?.enabled && (settings.digital_receipt.ask_after_sale || lastSale.digital) && (
+                    <DigitalBillPanel key={lastSale.invoice_no} compact className="mt-3 bg-surface/70" saleId={lastSale.id ?? null} cfg={settings.digital_receipt}
+                      initialPhone={lastSale.digital?.phone ?? lastSale.customerPhone ?? ""} autoSend={!!lastSale.digital} focusSend={false} onDone={focusScan} />
+                  )}
                 </motion.div>
               )}
             </AnimatePresence>
@@ -742,7 +768,8 @@ export function MarketScreen() {
         )}
       </Dialog>
       <PayDialog open={dialog === "pay"} onOpenChange={(o) => setDialog(o ? "pay" : null)} total={totals.total} methods={catalog.methods} currency={currency}
-        customer={customer && !customer.is_walk_in ? customer : null} busy={busy} onComplete={(p, acc) => doCheckout(p, acc)} currencies={catalog.currencies ?? []} />
+        customer={customer && !customer.is_walk_in ? customer : null} busy={busy} onComplete={(p, acc, rc) => doCheckout(p, acc, undefined, rc)} currencies={catalog.currencies ?? []}
+        digital={settings?.digital_receipt ?? null} />
       <CustomerDialog open={dialog === "customer"} onOpenChange={(o) => setDialog(o ? "customer" : null)} customers={catalog.customers} currency={currency} canCreate={can("customers.create", "customers.manage")}
         onSelect={(c) => {
           if (!catalog.customers.some((x) => x.id === c.id)) setCatalog({ ...catalog, customers: [...catalog.customers, c] });
@@ -767,7 +794,7 @@ export function MarketScreen() {
           }
           setCart((c) => ({ ...c, lines: c.lines.map((x, j) => (j === i ? { ...l, price: x.price } : x)) }));
         }} />
-      <ApprovalDialog reason={approval?.reason ?? null} onCancel={() => setApproval(null)} onApprove={(a) => approval && doCheckout(approval.payments, approval.account, a)} />
+      <ApprovalDialog reason={approval?.reason ?? null} onCancel={() => setApproval(null)} onApprove={(a) => approval && doCheckout(approval.payments, approval.account, a, receiptRef.current)} />
       <ApprovalDialog reason={removal?.reason ?? null} onCancel={() => setRemoval(null)} onApprove={(a) => removal && requestRemoval(removal.pending, a)} />
       <HoldDialog open={dialog === "hold"} onOpenChange={(o) => setDialog(o ? "hold" : null)} onHold={holdCart} />
       <HeldDialog open={dialog === "held"} onOpenChange={(o) => setDialog(o ? "held" : null)} onRetrieve={retrieve} currency={currency} tz={timezone} />

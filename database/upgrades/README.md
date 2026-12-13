@@ -35,3 +35,10 @@ Administrator, Branch Manager and any role that may override discounts); new POS
 `barcode` settings group for weighing-scale labels (off). Existing rows get defaults; nothing is
 deleted. `pg_trgm` ships with PostgreSQL; the database user needs the right to create extensions
 (the owner of the database has it on PostgreSQL 13 and later).
+
+## upgrade_1.4.0_to_1.5.0.sql
+
+Digital (paperless) bills. Adds the `digital_receipts` table (one row per bill sent on WhatsApp:
+sale, mobile number in international digits, click or API, status, expiry, view count; the
+secret link token is stored only as a SHA-256 hash) and the `digital_receipt` settings group
+(switched on, click-to-send, paper as the default bill, country QA). Nothing else changes.

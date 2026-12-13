@@ -93,6 +93,47 @@ set it as a register's till.
 
 ![Supermarket POS](screenshots/pos-market.png)
 
+## Digital bills on WhatsApp (paperless)
+
+Customers can get their bill on WhatsApp instead of (or as well as) paper.
+
+**On the payment screen (F9)** choose *Paper*, *WhatsApp* or *Both* under **Bill**, and type the
+customer's mobile number (it is filled in when a customer with a number is selected). Local numbers
+can be typed without the country code. With *WhatsApp* no paper receipt is printed.
+
+**After the sale** the box *Digital bill on WhatsApp* shows the number:
+
+* Standard POS: press **Enter** (or the green WhatsApp button) in the sale-completed window.
+* Supermarket POS: press **Alt+W** (type the number first if it is empty, then Enter). The scan
+  field keeps working, so you can carry on with the next customer.
+
+WhatsApp opens on the till PC with the customer's number and the bill typed in. **Press Send in
+WhatsApp.** (With automatic sending set up, the bill goes out by itself as a PDF and the box says
+*Sent*.) A bill can be sent again later from **Sales > the sale > WhatsApp**.
+
+**Set-up (administrator), Settings > Digital bills:**
+
+1. Install **WhatsApp** or **WhatsApp Business** on each till PC and sign in with the shop's
+   number (or keep <https://web.whatsapp.com> signed in). Choose under *Click-to-send opens* which
+   one OryxPOS should use.
+2. Check the **country** for local numbers (Qatar by default) and the **message** text.
+3. Optional: allow pop-ups for OryxPOS in the browser if WhatsApp does not open.
+4. Use **Send a test** with your own number.
+
+**Automatic sending (optional, WhatsApp Business Platform).** In Meta Business Suite / WhatsApp
+Manager: add the shop's number, create a *Utility* message template named `digital_bill` with a
+**Document** header and the body *"Thank you for shopping at {{1}}. Your bill {{2}} for {{3}} is
+attached."*, and wait for approval. Create a permanent access token (system user with
+`whatsapp_business_messaging`). Put the token in `.env` as `WHATSAPP_TOKEN=…`, restart OryxPOS,
+then choose *Automatic* in Settings > Digital bills and enter the phone number ID, template name and
+language. Meta charges per conversation; the shop's PC needs internet.
+
+**Bill links.** If OryxPOS runs on a public https address, enter it under *Public address* and each
+message includes a private link where the customer can view, print or download the bill. On a PC
+in the shop (`http://localhost`) leave it empty.
+
+**Sales > Digital bills** lists every bill sent, with the number of paper receipts saved.
+
 ## Cashier: selling on the POS
 
 Open **POS** from the menu (it opens full-screen; installed as an app it starts here).

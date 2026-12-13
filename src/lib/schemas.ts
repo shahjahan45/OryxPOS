@@ -276,6 +276,25 @@ export const settingsSchemas = {
     scale_value: z.enum(["weight", "price"]).default("weight"),
     scale_decimals: z.coerce.number().int().min(0).max(3).default(3),
   }),
+  digital_receipt: z.object({
+    enabled: z.coerce.boolean().default(true),
+    ask_after_sale: z.coerce.boolean().default(true),
+    default_receipt: z.enum(["paper", "digital", "both"]).default("paper"),
+    country: trimmed(2).toUpperCase().regex(/^[A-Z]{2}$/, "Choose a country").default("QA"),
+    whatsapp_mode: z.enum(["click", "api"]).default("click"),
+    whatsapp_open: z.enum(["auto", "app", "web"]).default("auto"),
+    include_items: z.coerce.boolean().default(true),
+    link_days: z.coerce.number().int().min(1).max(3650).default(90),
+    public_url: trimmed(200).refine((v) => v === "" || /^https?:\/\/[^\s/]+(\/[^\s]*)?$/i.test(v), "Enter the full address, e.g. https://pos.myshop.com").transform((v) => v.replace(/\/+$/, "")).default(""),
+    save_phone: z.coerce.boolean().default(true),
+    message: z.string().trim().min(1, "Enter the message").max(1500).default(""),
+    api_phone_number_id: trimmed(40).regex(/^\d*$/, "Digits only (from WhatsApp Manager > API setup)").default(""),
+    api_template: trimmed(100).regex(/^[a-z0-9_]*$/, "Template names use lower-case letters, digits and _").default("digital_bill"),
+    api_language: trimmed(10).regex(/^[a-z]{2,3}(_[A-Z]{2})?$/, "e.g. en, en_US, ar").default("en"),
+  }).superRefine((v, c) => {
+    if (v.whatsapp_mode === "api" && !v.api_phone_number_id) c.addIssue({ code: "custom", path: ["api_phone_number_id"], message: "Needed for automatic sending" });
+    if (v.whatsapp_mode === "api" && !v.api_template) c.addIssue({ code: "custom", path: ["api_template"], message: "Needed for automatic sending" });
+  }),
   receipt: z.object({
     paper: z.enum(["58mm", "80mm"]),
     thermal_template: z.enum(["classic", "compact", "modern", "elegant", "market"]).default("elegant"),

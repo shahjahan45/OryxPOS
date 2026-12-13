@@ -10,6 +10,7 @@ export default async function SettingsLayout({ children }: { children: React.Rea
     can(u, "settings.view") && { href: "/settings/pos", label: "POS" },
     can(u, "settings.view") && { href: "/settings/bill-designer", label: "Bill designer" },
     (can(u, "branches.manage") || can(u, "settings.view")) && { href: "/settings/printers", label: "Printers" },
+    can(u, "settings.view") && { href: "/settings/digital-bills", label: "Digital bills" },
     can(u, "settings.view") && { href: "/settings/payments", label: "Tax & payments" },
     (can(u, "branches.manage") || can(u, "settings.view")) && { href: "/settings/branches", label: "Branches & registers" },
     can(u, "settings.view") && { href: "/settings/numbering", label: "Numbering" },

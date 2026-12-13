@@ -20,7 +20,7 @@ import { api, ApiError } from "@/lib/api-client";
 import { calculateCart, toMajor } from "@/lib/domain/cart";
 import { formatMoney, formatQty, type CurrencyFmt } from "@/lib/format";
 import { devicePrinterId, setDevicePrinterId, shouldAutoPrint, printSale, resolvePrinter } from "@/components/receipt/printing";
-import { emptyCart, type Cart, type CartLine, type Catalog, type CatCustomer, type CatProduct, type QueuedSale } from "./types";
+import { emptyCart, type Cart, type CartLine, type Catalog, type CatCustomer, type CatProduct, type QueuedSale, type ReceiptChoice } from "./types";
 import { enqueue, readQueue, syncQueue, writeQueue } from "./offline-queue";
 import { PosTextProvider } from "./pos-text";
 import { makeT } from "@/lib/i18n/messages";
@@ -71,6 +71,8 @@ export function PosScreen() {
   const [approval, setApproval] = React.useState<{ reason: string; payments: PaymentOut[]; account: boolean } | null>(null);
   const [busy, setBusy] = React.useState(false);
   const [done, setDone] = React.useState<DoneSale | null>(null);
+  /** v1.5: Paper / WhatsApp / Both chosen on the payment screen for the sale being completed. */
+  const receiptRef = React.useRef<ReceiptChoice>({ mode: "paper", phone: "" });
   const [lastSaleId, setLastSaleId] = React.useState<number | null>(null);
   const [queue, setQueue] = React.useState<QueuedSale[]>([]);
   const [mobileTab, setMobileTab] = React.useState<"products" | "cart">("products");
@@ -280,6 +282,8 @@ export function PosScreen() {
   // ---------- checkout
   const doCheckout = async (payments: PaymentOut[], account: boolean, approvalCreds?: { username: string; secret: string }) => {
     if (!catalog || !cart.lines.length) return;
+    const receipt = receiptRef.current;
+    const wantsDigital = !!settings?.digital_receipt?.enabled && receipt.mode !== "paper";
     const clientUuid = crypto.randomUUID();
     const payload = {
       client_uuid: clientUuid, register_id: myRegister?.id ?? null, customer_id: customer && !customer.is_walk_in ? customer.id : null,
@@ -291,10 +295,12 @@ export function PosScreen() {
     setBusy(true);
     try {
       const r = await api<{ id: number; invoice_no: string; grand_total: number; change: number; balance_due: number; doc_grand_total: number | null; doc_change: number | null }>("POST", "/api/v1/pos/checkout", payload, { "Idempotency-Key": clientUuid });
-      const autoPrint = shouldAutoPrint(printer, settings?.receipt.auto_print);
+      // a digital-only bill saves the paper: no automatic print
+      const autoPrint = receipt.mode !== "digital" && shouldAutoPrint(printer, settings?.receipt.auto_print);
+      const extra = { digital: wantsDigital ? { phone: receipt.phone, paperless: receipt.mode === "digital" } : null, customerPhone: customer && !customer.is_walk_in ? customer.phone : null };
       setDone(billCur
-        ? { id: r.id, invoice_no: r.invoice_no, total: Number(r.doc_grand_total), change: Number(r.doc_change ?? 0), balance: toBill(r.balance_due), currency: billFmt, autoPrinted: autoPrint }
-        : { id: r.id, invoice_no: r.invoice_no, total: r.grand_total, change: r.change, balance: r.balance_due, autoPrinted: autoPrint });
+        ? { id: r.id, invoice_no: r.invoice_no, total: Number(r.doc_grand_total), change: Number(r.doc_change ?? 0), balance: toBill(r.balance_due), currency: billFmt, autoPrinted: autoPrint, ...extra }
+        : { id: r.id, invoice_no: r.invoice_no, total: r.grand_total, change: r.change, balance: r.balance_due, autoPrinted: autoPrint, ...extra });
       setLastSaleId(r.id);
       setDialog(null);
       setApproval(null);
@@ -311,7 +317,8 @@ export function PosScreen() {
         const offlineNo = `OFF-${(myRegister?.id ?? 0)}-${Date.now().toString(36).toUpperCase()}-${n}`;
         enqueue({ client_uuid: clientUuid, payload: { ...payload, source: "offline", offline_receipt_no: offlineNo, offline_created_at: new Date().toISOString(), approval: null }, offline_receipt_no: offlineNo, created_at: new Date().toISOString(), total: totals.total, attempts: 0 });
         const cashPaid = payments.reduce((a, p) => a + p.amount, 0);
-        setDone({ invoice_no: offlineNo, total: totals.total, change: billCur ? 0 : Math.max(0, cashPaid - totals.total), balance: billCur ? 0 : Math.max(0, totals.total - cashPaid), offline: true, currency: billFmt });
+        setDone({ invoice_no: offlineNo, total: totals.total, change: billCur ? 0 : Math.max(0, cashPaid - totals.total), balance: billCur ? 0 : Math.max(0, totals.total - cashPaid), offline: true, currency: billFmt,
+          digital: wantsDigital ? { phone: receipt.phone, paperless: receipt.mode === "digital" } : null });
         setDialog(null);
         clearCart();
       } else {
@@ -649,7 +656,7 @@ export function PosScreen() {
         <Dialog open><DialogContent title="Register closed" size="sm"><p className="text-sm text-muted">No register is open for you. Ask a manager to open a register.</p></DialogContent></Dialog>
       )}
       <PayDialog open={dialog === "pay"} onOpenChange={(o) => setDialog(o ? "pay" : null)} total={totals.total} methods={catalog.methods} currency={billFmt} customer={customer && !customer.is_walk_in ? customer : null}
-        busy={busy} onComplete={(p, acc) => doCheckout(p, acc)}
+        busy={busy} onComplete={(p, acc, rc) => { receiptRef.current = rc; void doCheckout(p, acc); }} digital={settings?.digital_receipt ?? null}
         bill={billCur ? { code: billCur.code, rate: billCur.rate, mainCode } : null}
         currencies={billCur
           ? [{ code: mainCode, name: mainCode, symbol: currency.symbol, decimals: currency.decimals, rate: 1 / billCur.rate, symbol_position: currency.symbol_position }, ...curList.filter((c) => c.code !== billCur.code).map((c) => ({ ...c, rate: c.rate / billCur.rate }))]
@@ -672,7 +679,7 @@ export function PosScreen() {
       <ApprovalDialog reason={approval?.reason ?? null} onCancel={() => setApproval(null)} onApprove={(a) => approval && doCheckout(approval.payments, approval.account, a)} />
       <HoldDialog open={dialog === "hold"} onOpenChange={(o) => setDialog(o ? "hold" : null)} onHold={holdCart} />
       <HeldDialog open={dialog === "held"} onOpenChange={(o) => setDialog(o ? "held" : null)} onRetrieve={retrieve} currency={currency} tz={timezone} />
-      <DoneDialog sale={done} currency={currency} canEmail={!!catalog?.settings.email_receipts} onClose={() => setDone(null)} onPrint={(id, fmt) => void doPrint(id, fmt)} printerName={printer?.name ?? null} />
+      <DoneDialog sale={done} currency={currency} canEmail={!!catalog?.settings.email_receipts} digital={settings?.digital_receipt ?? null} onClose={() => setDone(null)} onPrint={(id, fmt) => void doPrint(id, fmt)} printerName={printer?.name ?? null} />
       <SyncDialog open={dialog === "sync"} onOpenChange={(o) => setDialog(o ? "sync" : null)} queue={queue} currency={currency} tz={timezone} onSync={() => runSync(true)}
         onDiscard={(id) => { if (confirm("Discard this offline sale? It will not be recorded.")) writeQueue(readQueue().filter((q) => q.client_uuid !== id)); }} />
       <CashDialog open={dialog === "cash"} onOpenChange={(o) => setDialog(o ? "cash" : null)} sessionId={myRegister?.session_id ?? null} />

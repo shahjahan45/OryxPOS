@@ -432,6 +432,18 @@ async function main() {
   await saveSettings(adminCtx, "barcode", { scale_enabled: true, scale_prefixes: "21,22,23,24,25,26,27,28,29", scale_item_digits: 5, scale_value: "weight", scale_decimals: 3 });
   console.log("  v1.4 demo: Register 1 opens the Supermarket POS, A4 and label printers, cheese sold by scale label (e.g. 2110042012508)");
 
+  // ---------------- v1.5: a few digital (WhatsApp) bills from today, two of them paperless
+  {
+    const recent = await sql`select s.id, s.branch_id, s.cashier_id from sales s where s.branch_id = ${main.id} and s.status = 'completed' order by s.id desc limit 3`;
+    const phones = ["97455123456", "97433123456", "94771234567"];
+    for (const [i, r] of recent.entries()) {
+      await sql`insert into digital_receipts (sale_id, branch_id, method, phone, token_hash, status, expires_at, view_count, created_by)
+        values (${r.id}, ${r.branch_id}, 'click', ${phones[i]}, ${crypto.createHash("sha256").update(crypto.randomUUID()).digest("hex")}, 'prepared', now() + interval '90 days', 0, ${r.cashier_id})`;
+      if (i < 2) await sql`delete from receipt_prints where sale_id = ${r.id}`;
+    }
+  }
+  console.log("  v1.5 demo: digital bills on WhatsApp (click-to-send), 3 sent today");
+
   await sql`alter table stock_movements enable trigger stock_movements_no_update`;
   console.log("✓ Demo data ready. Sign in as admin / Admin@12345 (others: Demo@12345).");
   await sql.end();

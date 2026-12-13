@@ -34,6 +34,7 @@ export interface Catalog {
     receipt: { auto_print: boolean; paper: "58mm" | "80mm"; footer_text: string; header_text: string; pos_format?: "thermal" | "a5" | "a4" };
     business: { name: string; address: string; phone: string; tax_number: string };
     email_receipts?: boolean;
+    digital_receipt?: DigitalReceiptCfg;
   };
   generated_at: string;
   messages?: Record<string, string>;
@@ -65,3 +66,11 @@ export interface QueuedSale {
   last_error?: string;
   failed?: boolean;
 }
+
+/** v1.5: digital bill settings sent to the till. */
+export interface DigitalReceiptCfg {
+  enabled: boolean; ask_after_sale: boolean; default_receipt: "paper" | "digital" | "both"; country: string;
+  whatsapp_mode: "click" | "api"; whatsapp_open: "auto" | "app" | "web";
+}
+/** v1.5: the receipt the customer chose on the payment screen. */
+export interface ReceiptChoice { mode: "paper" | "digital" | "both"; phone: string }

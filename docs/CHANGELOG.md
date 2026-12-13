@@ -1,5 +1,45 @@
 # Changelog
 
+## 1.5.0 (2026-12-13): Digital bills on WhatsApp
+
+Upgrade a 1.4.0 (or older) database with `npm run db:migrate` after a backup, or on Windows
+double-click `upgrade-windows.cmd`. The upgrade only adds one table and one settings group, in one
+transaction. Checked on a copy of the 1.4.0 demo database: all data kept, schema identical to a
+fresh 1.5.0 install.
+
+### Paperless bills
+* **Bill choice on the payment screen (F9)**: *Paper*, *WhatsApp* (no paper) or *Both*, with the
+  customer's mobile number (filled in from the selected customer). The default is set in
+  Settings > Digital bills. A WhatsApp-only sale prints nothing.
+* **After every sale** the till offers *Digital bill on WhatsApp* (can be switched off):
+  * Standard POS: in the sale-completed window; when WhatsApp was chosen, Enter sends.
+  * Supermarket POS: in the last-sale panel, **Alt+W**, without taking the focus from the scan
+    field, so scanning the next customer is never interrupted.
+* Mobile numbers are checked and read in the shop's country: `5512 3456`, `+974 5512 3456`,
+  `00974…` and Sri Lankan `077…` (with country LK) all work. Landlines are refused.
+* **Two ways to send** (Settings > Digital bills):
+  * **Click-to-send** (default, no set-up, free): OryxPOS opens WhatsApp (desktop app or WhatsApp
+    Web) with the customer's number and the bill typed in: items, totals, payment and change. The
+    cashier presses Send. WhatsApp does not allow sending without that press from a normal account.
+  * **Automatic** (WhatsApp Business Platform / Cloud API): the bill PDF is uploaded and sent with
+    an approved template, no click needed. Needs a Meta business account, the phone number id, an
+    approved template and `WHATSAPP_TOKEN` in `.env`. Meta charges per message.
+* **Bill link** (optional): when OryxPOS has a public https address, every message carries a
+  private link (`/bill/<secret>`) where the customer views, prints or downloads the PDF bill. Links
+  expire (90 days by default); only a hash of the secret is stored; pages are not indexed. On a
+  local install no link is added (customers' phones cannot reach it).
+* The number is saved on the customer's account when it has none (never on the walk-in customer).
+* Every digital bill is logged: **Sales > Digital bills** lists them with the paper receipts saved,
+  link views and failures; each sale page has a **WhatsApp** button and a *Digital bills* card.
+* Settings > Digital bills: on/off, ask after every sale, default bill, country, sending method,
+  app or WhatsApp Web, message text with placeholders, items in the message, public address, link
+  lifetime, API details, and a **Send a test** box.
+
+### New API
+* `POST /api/v1/sales/{id}/digital-receipt`, `GET /api/v1/sales/{id}/digital-receipt`,
+  `GET /api/v1/digital-receipts`, `POST /api/v1/settings/whatsapp-test`. Public (no sign-in, secret
+  token): `GET /bill/{token}`, `GET /bill/{token}/pdf`.
+
 ## 1.4.0 (2026-12-12): Supermarket & grocery POS
 
 An enhancement of 1.3: the same database, sign-ins, roles, sales, stock and reports. Upgrade a

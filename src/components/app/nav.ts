@@ -18,6 +18,7 @@ export const NAV: NavItem[] = [
   { href: "/reminders", label: "Reminders", icon: BellRing, perms: ["dashboard.view", "pos.sell"], group: "Overview" },
   { href: "/sales", label: "Sales", icon: Receipt, perms: ["sales.view", "sales.view_own"], group: "Selling", children: [
     { href: "/sales", label: "Sales history" },
+    { href: "/sales/digital-bills", label: "Digital bills", perms: ["sales.view"] },
     { href: "/reports/daily-closing", label: "Daily closing", perms: ["reports.sales"] },
     { href: "/reports/shift-summary", label: "Cashier shifts", perms: ["reports.sales"] },
   ] },

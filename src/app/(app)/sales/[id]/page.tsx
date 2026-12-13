@@ -2,6 +2,9 @@ import { notFound } from "next/navigation";
 import Link from "next/link";
 import { Printer, FileText, Ban } from "lucide-react";
 import { EmailDocButton } from "@/components/shared/email-doc-button";
+import { WhatsappBillButton } from "@/components/shared/whatsapp-bill-button";
+import { getSettings } from "@/server/settings";
+import { displayMobile } from "@/lib/digital-bill";
 import { pageCtx } from "@/server/request";
 import { can } from "@/server/auth";
 import { sql } from "@/server/db";
@@ -27,6 +30,9 @@ export default async function SaleDetail({ params, searchParams }: { params: Pro
   const methods = await sql`select id, name, type from payment_methods where is_active order by sort_order`;
   const returnItems = await sql`select ri.*, si.name from sale_return_items ri join sale_items si on si.id = ri.sale_item_id join sale_returns r on r.id = ri.return_id where r.sale_id = ${id}`;
   const prints = await sql`select rp.*, u.name as user_name from receipt_prints rp left join users u on u.id = rp.user_id where sale_id = ${id} order by rp.id`;
+  const dr = (await getSettings()).digital_receipt;
+  const digitalBills = await sql`select d.id, d.method, d.phone, d.status, d.error, d.view_count, d.created_at, u.name as user_name
+    from digital_receipts d left join users u on u.id = d.created_by where d.sale_id = ${id} order by d.id`;
   const completed = sale.status === "completed";
   const canReturn = completed && items.some((i) => Number(i.returned_qty) < Number(i.qty)) && (can(ctx.user, "sales.return") || can(ctx.user, "pos.sell"));
 
@@ -38,6 +44,8 @@ export default async function SaleDetail({ params, searchParams }: { params: Pro
           <a href={`/print/sales/${id}?format=thermal`} target="_blank" rel="noopener"><Button variant="outline"><Printer className="h-4 w-4" />Receipt</Button></a>
           <a href={`/print/sales/${id}?format=a4`} target="_blank" rel="noopener"><Button variant="outline"><FileText className="h-4 w-4" />A4 invoice / PDF</Button></a>
           <EmailDocButton endpoint={`/api/v1/sales/${id}/email`} defaultTo={sale.is_walk_in ? "" : sale.customer_email ?? ""} />
+          <WhatsappBillButton saleId={id} defaultPhone={sale.is_walk_in ? (digitalBills.at(-1)?.phone ? "+" + digitalBills.at(-1)!.phone : "") : sale.customer_phone ?? ""}
+            cfg={{ enabled: dr.enabled, ask_after_sale: dr.ask_after_sale, default_receipt: dr.default_receipt, country: dr.country, whatsapp_mode: dr.whatsapp_mode, whatsapp_open: dr.whatsapp_open }} />
           {completed && Number(sale.balance_due) > 0 && can(ctx.user, "sales.payment") && <SalePaymentForm saleId={id} due={Number(sale.balance_due)} methods={methods.filter((m) => m.type !== "credit").map((m) => ({ id: m.id, name: m.name }))} />}
           {canReturn && <ReturnForm saleId={id} open={sp.return === "1"} items={items.map((i) => ({ id: i.id, name: i.name, qty: Number(i.qty), returned: Number(i.returned_qty), line_total: Number(i.line_total) }))}
             methods={methods.map((m) => ({ id: m.id, name: m.name, type: m.type }))} due={Number(sale.balance_due)} needsApproval={!can(ctx.user, "sales.return")} walkIn={sale.is_walk_in} />}
@@ -128,6 +136,23 @@ export default async function SaleDetail({ params, searchParams }: { params: Pro
               {prints.map((p) => <li key={p.id} className="flex justify-between px-5 py-2.5"><span><DT v={p.created_at} /> · {p.user_name}</span><Badge tone={p.is_reprint ? "warning" : "neutral"} icon={false}>{p.is_reprint ? "Reprint" : "Original"} · {p.format}</Badge></li>)}
             </ul>
           </Card>
+          {digitalBills.length > 0 && (
+            <Card>
+              <CardHeader title="Digital bills" description={prints.length === 0 ? "Paperless: no paper receipt printed." : undefined} />
+              <ul className="divide-y divide-line text-sm">
+                {digitalBills.map((d) => (
+                  <li key={d.id} className="px-5 py-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="num">{displayMobile(d.phone)}</span>
+                      <Badge tone={d.status === "sent" ? "success" : d.status === "failed" ? "danger" : "neutral"} icon={false}>{d.status === "prepared" ? "WhatsApp opened" : d.status === "sent" ? "Sent" : "Failed"}</Badge>
+                    </div>
+                    <p className="text-xs text-muted"><DT v={d.created_at} /> · {d.user_name}{d.view_count > 0 ? ` · opened ${d.view_count}×` : ""}</p>
+                    {d.error && <p className="text-xs text-danger">{d.error}</p>}
+                  </li>
+                ))}
+              </ul>
+            </Card>
+          )}
         </div>
       </div>
     </>

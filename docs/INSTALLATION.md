@@ -120,7 +120,7 @@ Sign in as the Super Administrator and go to **Settings**:
 Then add products (Products > New product, or receive them through a Purchase) and open a
 register on the POS.
 
-## Upgrading from 1.1, 1.2 or 1.3 to 1.4
+## Upgrading to 1.5 (from 1.1 to 1.4)
 
 On Windows follow **docs/UPGRADE_WINDOWS.md** (one double-click). Elsewhere:
 
@@ -131,7 +131,8 @@ npm run db:migrate     # applies every missing database/upgrades/upgrade_*.sql i
 npm run build && npm start
 ```
 
-The 1.4 upgrade adds indexes (with the `pg_trgm` extension that ships with PostgreSQL), columns with
+The 1.5 upgrade adds the digital bill log and settings (WhatsApp click-to-send works at once; for
+automatic sending add `WHATSAPP_TOKEN` to `.env`, see the user guide). The 1.4 upgrade adds indexes (with the `pg_trgm` extension that ships with PostgreSQL), columns with
 defaults, a permission and settings, in one transaction. After it, choose the till of each
 register (Standard or Supermarket) and its printers under Settings > Branches & registers.
 

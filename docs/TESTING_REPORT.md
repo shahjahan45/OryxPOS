@@ -1,3 +1,32 @@
+# Testing report: OryxPOS v1.5.0
+
+Date: 2026-12-13 · Environment: Linux, Node.js 22, PostgreSQL 16, Chromium (Playwright), production build.
+
+| Area | How | Result |
+|---|---|---|
+| Static checks | `tsc --noEmit` (strict), ESLint | Pass. 0 errors; 73 stylistic warnings |
+| Unit tests | Vitest, incl. new mobile-number, WhatsApp message and link tests | **28 / 28 pass** |
+| Integration tests | Vitest on a real PostgreSQL database reinstalled from `install.sql` | **110 / 110 pass** (98 from 1.4 + 12 new) |
+| Browser smoke test | 8 roles × 76 screens plus all flows from 1.1 to 1.5 | **All 37 checks pass** |
+| v1.5 flows (browser) | Standard POS: WhatsApp-only bill chosen on the payment screen, no paper printed, Enter opens WhatsApp with the customer's number and the bill. Supermarket POS: F10 sale, Alt+W, number typed, WhatsApp opened, focus back on the scan field. Sale page WhatsApp button and digital bills card; Sales > Digital bills with paper-saved figures; Settings > Digital bills; customer bill page on a phone-size screen, PDF download, unknown link page | **Pass** (screenshots checked) |
+| Upgrade 1.4.0 → 1.5.0 | The 1.4.0 package's full database dump (3,484 sales) → `db:migrate` | Pass: all data kept; schema identical to a fresh 1.5.0 install |
+| Fresh install | Empty DB → `db:migrate` → `db:demo` | Pass; schema version 1.5.0 |
+
+**New integration tests (tests/integration/v15-features.test.ts):** upgrade and defaults; only the
+hash of the link secret is stored; click-to-send message and WhatsApp link for a local number;
+bill link with a public address: opens the bill, counts views, refuses unknown and expired links;
+bad numbers, other branches' sales and switched-off digital bills refused; number saved on a
+named customer but never overwritten and never on the walk-in customer; automatic sending against
+a simulated WhatsApp Business API: PDF uploaded, template with the document and invoice sent, token
+in the header, message id stored; WhatsApp's own error shown and the failure logged; settings
+test for administrators only; history with paper-saved figures, managers only; the till receives
+the settings without API ids; settings validation.
+
+**Not tested:** Meta's real WhatsApp Business API (no account), WhatsApp desktop app on Windows,
+real customers' phones opening a public link.
+
+---
+
 # Testing report: OryxPOS v1.4.0
 
 Date: 2026-12-12 · Environment: Linux, Node.js 22, PostgreSQL 16, Chromium (Playwright),

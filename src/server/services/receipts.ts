@@ -23,7 +23,7 @@ export function receiptLabels(s: AllSettings) {
  * The customer-facing view of a sale: in the bill currency when the sale was billed in another
  * currency, otherwise in the main currency. Used by the print pages, the POS preview and ESC/POS printing.
  */
-export async function getReceiptData(ctx: Ctx, saleId: number): Promise<{ data: ReceiptData; design: ReceiptDesign }> {
+export async function getReceiptData(ctx: Ctx | null, saleId: number): Promise<{ data: ReceiptData; design: ReceiptDesign }> {
   const { sale, items, payments, returns, printCount } = await getSale(ctx, saleId);
   const s = await getSettings();
   const [branch] = await sql`select name, address, phone, email, tax_number, receipt_header, receipt_footer from branches where id = ${sale.branch_id}`;

@@ -1,4 +1,4 @@
-# OryxPOS v1.4.0
+# OryxPOS v1.5.0
 
 OryxPOS is a multi-branch point of sale and back-office web app: fast touch/keyboard/barcode selling with
 offline mode, receipts, returns, cash registers with X/Z reports, products and stock across
@@ -17,10 +17,12 @@ submenus, reminders with live alerts, and a one-click Windows installer. Version
 barcode-first **Supermarket POS** for large catalogues (server-side scan and search, scale labels,
 always-visible cart and checkout), a **POS home** dashboard for cashiers, printers per branch and
 terminal (58/80 mm, A4/A5, labels) with preview, a supermarket receipt layout and smoother
-animations. See `docs/CHANGELOG.md`.
+animations. Version 1.5 adds **paperless digital bills on WhatsApp**: after a sale the cashier types
+the customer's mobile number and the bill goes to their WhatsApp (click-to-send with no set-up, or
+automatic through the WhatsApp Business API). See `docs/CHANGELOG.md`.
 
 **New Windows PC?** Double-click `install-windows.cmd` (see [docs/INSTALLATION.md](docs/INSTALLATION.md#windows-pc-one-click)).
-**Upgrading from 1.1, 1.2 or 1.3 on Windows?** Follow [docs/UPGRADE_WINDOWS.md](docs/UPGRADE_WINDOWS.md)
+**Upgrading from 1.1 to 1.4 on Windows?** Follow [docs/UPGRADE_WINDOWS.md](docs/UPGRADE_WINDOWS.md)
 (double-click `upgrade-windows.cmd`; your data is kept).
 
 Sign-in pages: back office `http://localhost:3000/login`, cashiers `http://localhost:3000/cashier`
@@ -61,7 +63,7 @@ Docker: `cp .env.example .env && docker compose up -d --build`, then
 | | |
 |---|---|
 | [INSTALLATION](docs/INSTALLATION.md) | Local and production install |
-| [UPGRADE_WINDOWS](docs/UPGRADE_WINDOWS.md) | Upgrade 1.1/1.2/1.3 → 1.4 on Windows, step by step |
+| [UPGRADE_WINDOWS](docs/UPGRADE_WINDOWS.md) | Upgrade 1.1 to 1.4 → 1.5 on Windows, step by step |
 | [DEPLOYMENT](docs/DEPLOYMENT.md) | Docker, reverse proxy, HTTPS, updates |
 | [USER_GUIDE](docs/USER_GUIDE.md) | How each role uses the system |
 | [ADMIN_CREDENTIALS](docs/ADMIN_CREDENTIALS.md) | First admin, demo logins |

@@ -57,7 +57,10 @@ export async function posCatalog(ctx: Ctx, opts: { products?: boolean } = {}) {
   return {
     products, categories, methods, customers, registers, salespeople, branch, currencies, printers,
     settings: { currency: settings.currency, tax: settings.tax, pos: settings.pos, receipt: settings.receipt, business: settings.business, barcode: settings.barcode,
-      email_receipts: settings.email.send_receipts && emailConfigured() },
+      email_receipts: settings.email.send_receipts && emailConfigured(),
+      // v1.5: what the till needs for digital bills (no API ids or secrets)
+      digital_receipt: { enabled: settings.digital_receipt.enabled, ask_after_sale: settings.digital_receipt.ask_after_sale, default_receipt: settings.digital_receipt.default_receipt,
+        country: settings.digital_receipt.country, whatsapp_mode: settings.digital_receipt.whatsapp_mode, whatsapp_open: settings.digital_receipt.whatsapp_open } },
     messages: Object.fromEntries(Object.entries(settings.locale.overrides ?? {}).filter(([k]) => k.startsWith("pos.") || k.startsWith("receipt."))),
     generated_at: new Date().toISOString(),
   };

@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "POS API",
-    "version": "1.4.0"
+    "version": "1.5.0"
   },
   "servers": [
     {
@@ -842,6 +842,28 @@
             "application/json": {
               "schema": {
                 "type": "object"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/digital-receipts": {
+      "get": {
+        "summary": "v1.5: history for the active branch `?from&to&status&q&page&per`, with `summary` (bills, sales, paperless, failed, views)",
+        "x-permission": "sales.view",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "`{ success: true, data }`"
+          },
+          "default": {
+            "description": "Error envelope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
               }
             }
           }
@@ -2564,6 +2586,76 @@
         }
       }
     },
+    "/api/v1/sales/{id}/digital-receipt": {
+      "get": {
+        "summary": "v1.5: digital bills already sent for the sale",
+        "x-permission": "[pos.sell, sales.view, sales.view_own]",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "`{ success: true, data }`"
+          },
+          "default": {
+            "description": "Error envelope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "summary": "v1.5: `{ phone, save_to_customer? }` sends the digital bill on WhatsApp. Click-to-send returns `wa_url` (open it; the cashier presses Send); automatic mode sends the PDF through the WhatsApp Business API and returns `status: sent`. Errors 422 bad number, 409 `DIGITAL_BILLS_OFF` / `WHATSAPP_NOT_SET_UP`, 502 `WHATSAPP_FAILED`",
+        "x-permission": "[pos.sell, sales.view, sales.view_own]",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "`{ success: true, data }`"
+          },
+          "default": {
+            "description": "Error envelope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "description": "Validated by an inline zod schema in the route",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/sales/{id}/email": {
       "post": {
         "summary": "Email the receipt `{ to }`",
@@ -2888,6 +2980,38 @@
     "/api/v1/settings/sequences": {
       "put": {
         "summary": "PUT /api/v1/settings/sequences",
+        "x-permission": "settings.manage",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "`{ success: true, data }`"
+          },
+          "default": {
+            "description": "Error envelope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "description": "Validated by an inline zod schema in the route",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/settings/whatsapp-test": {
+      "post": {
+        "summary": "v1.5: `{ phone }` sends (API) or prepares (click-to-send) a sample bill",
         "x-permission": "settings.manage",
         "parameters": [],
         "responses": {

@@ -26,6 +26,29 @@ export interface PosSettings {
 export interface BarcodeSettings {
   scale_enabled: boolean; scale_prefixes: string; scale_item_digits: number; scale_value: "weight" | "price"; scale_decimals: number;
 }
+/** v1.5: digital (paperless) bills sent to the customer's mobile on WhatsApp. */
+export interface DigitalReceiptSettings {
+  enabled: boolean;
+  /** Show the "Send digital bill" box after every completed sale. */
+  ask_after_sale: boolean;
+  /** Receipt choice preselected on the payment screen. */
+  default_receipt: "paper" | "digital" | "both";
+  /** ISO country for mobile numbers typed without a country code (QA, LK, SA, AE …). */
+  country: string;
+  /** click: the till opens WhatsApp with the bill typed in, the cashier presses Send. api: sent automatically through the WhatsApp Business (Cloud) API. */
+  whatsapp_mode: "click" | "api";
+  /** Click-to-send opens wa.me (auto), the WhatsApp desktop app, or WhatsApp Web. */
+  whatsapp_open: "auto" | "app" | "web";
+  include_items: boolean;
+  /** Days the customer's bill link keeps working. */
+  link_days: number;
+  /** Address of this OryxPOS that customers' phones can reach (https://…). Empty: no link, the bill is sent as text. */
+  public_url: string;
+  /** Save the number on the selected customer when they have none. */
+  save_phone: boolean;
+  message: string;
+  api_phone_number_id: string; api_template: string; api_language: string;
+}
 export type ReceiptSettings = ReceiptDesign;
 export interface InventorySettings { valuation_method: "weighted_average"; near_expiry_days: number }
 export interface CommissionSettings { enabled: boolean; default_pct: number; basis: "net_sales" | "gross_profit" }
@@ -35,7 +58,7 @@ export interface LocaleSettings { language: string; direction: "ltr" | "rtl"; ov
 
 export interface AllSettings {
   business: BusinessSettings; currency: CurrencySettings; tax: TaxSettings; pos: PosSettings;
-  receipt: ReceiptSettings; inventory: InventorySettings; barcode: BarcodeSettings;
+  receipt: ReceiptSettings; inventory: InventorySettings; barcode: BarcodeSettings; digital_receipt: DigitalReceiptSettings;
   commission: CommissionSettings; security: SecuritySettings; email: EmailSettings; locale: LocaleSettings;
 }
 
@@ -48,6 +71,12 @@ export const SETTING_DEFAULTS: AllSettings = {
   receipt: { ...DESIGN_DEFAULTS },
   inventory: { valuation_method: "weighted_average", near_expiry_days: 30 },
   barcode: { scale_enabled: false, scale_prefixes: "20,21,22,23,24,25,26,27,28,29", scale_item_digits: 5, scale_value: "weight", scale_decimals: 3 },
+  digital_receipt: {
+    enabled: true, ask_after_sale: true, default_receipt: "paper", country: "QA", whatsapp_mode: "click", whatsapp_open: "auto",
+    include_items: true, link_days: 90, public_url: "", save_phone: true,
+    message: "Thank you for shopping at {store}!\nBill {invoice} · {date}\n\n{items}\n\n*Total {total}*\n{payments}\n{link}\nYour digital bill saves paper. Thank you for going green!",
+    api_phone_number_id: "", api_template: "digital_bill", api_language: "en",
+  },
   commission: { enabled: false, default_pct: 0, basis: "net_sales" },
   security: { require_2fa_for_admins: false },
   email: { from_name: "", from_email: "", send_receipts: true },

@@ -21,6 +21,21 @@ These were not provided, so each is a **setting with a neutral default**, never 
 
 Loyalty points were not requested and are not included. Dark mode was added in v1.2.
 
+## Digital bills in v1.5.0
+
+* **Click-to-send needs one press of Send in WhatsApp.** WhatsApp only allows fully automatic
+  messages through the WhatsApp Business Platform (Cloud API), which needs a Meta business account,
+  an approved template and a token. Both ways are built in; automatic sending was tested against a
+  simulated WhatsApp API only, not against Meta's real service (no account was available).
+* **WhatsApp must be installed or WhatsApp Web signed in** on each till PC for click-to-send.
+  Pop-ups for OryxPOS must be allowed when WhatsApp Web is used.
+* **No bill links on a local install.** Customers' phones cannot open `http://localhost`. The bill
+  is then sent as text (items, totals, payment), and as a PDF with automatic sending.
+* **Delivery and read receipts** from WhatsApp are not shown (they need a public webhook address).
+  The history shows whether WhatsApp was opened (click-to-send) or the message was accepted (API).
+* **Offline sales**: the digital bill can be sent after the sale has synced (Sales > the sale).
+* **SMS** is still not included.
+
 ## Supermarket POS and printing in v1.4.0
 
 * **Not tested on real hardware.** The Supermarket POS was tested with typed and simulated scans
@@ -43,13 +58,13 @@ Loyalty points were not requested and are not included. Dark mode was added in v
 * **Removal approval** applies on both tills, but only when *Removing a scanned item or cancelling
   a bill needs a manager* is switched on (off by default, as before).
 
-## Not included in v1.4.0
+## Not included in v1.5.0
 
 * **Payment terminal / gateway integration.** Not feasible without a chosen provider: every
   terminal (Stripe Terminal, Adyen, SumUp, Verifone, a local bank's device…) has its own SDK,
   contract and certification. Card and wallet payments are recorded with an optional reference.
   Once a provider is chosen this can be added as a payment method type.
-* **SMS** of receipts and statements. Waiting for an SMS provider; email is included.
+* **SMS** of receipts and statements. Waiting for an SMS provider; email and WhatsApp (v1.5) are included.
 * **Restore from the app.** Restore is a command-line procedure by design (see BACKUP_AND_RESTORE).
 * **Printing without any dialog from a normal browser tab.** Browsers always show the print
   dialog for "browser" printers. The OryxPOS desktop shortcuts (v1.3) open the app with

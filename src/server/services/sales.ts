@@ -288,7 +288,8 @@ async function findByIdempotency(key: string) {
   };
 }
 
-export async function getSale(ctx: Ctx, id: number) {
+/** `ctx` null = a trusted server caller that has checked access itself (a customer's digital bill link). */
+export async function getSale(ctx: Ctx | null, id: number) {
   const [sale] = await sql`
     select s.*, c.name as customer_name, c.phone as customer_phone, c.address as customer_address, c.tax_id as customer_tax_id,
       c.is_walk_in, c.email as customer_email, u.name as cashier_name, sp.name as salesperson_name, b.name as branch_name,
@@ -299,8 +300,8 @@ export async function getSale(ctx: Ctx, id: number) {
     left join users au on au.id = s.discount_approved_by
     where s.id = ${id}`;
   if (!sale) throw notFound("Sale not found.");
-  const portalOwner = can(ctx.user, "portal.access") && ctx.user.customerId != null && Number(sale.customer_id) === ctx.user.customerId;
-  if (!portalOwner) {
+  const portalOwner = !ctx || (can(ctx.user, "portal.access") && ctx.user.customerId != null && Number(sale.customer_id) === ctx.user.customerId);
+  if (!portalOwner && ctx) {
     assertBranchAccess(ctx.user, sale.branch_id);
     if (!can(ctx.user, "sales.view") && sale.cashier_id !== ctx.user.id && sale.salesperson_id !== ctx.user.id) {
       throw forbidden();

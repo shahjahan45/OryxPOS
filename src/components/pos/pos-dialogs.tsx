@@ -10,7 +10,8 @@ import { cn } from "@/lib/utils";
 import { api, ApiError } from "@/lib/api-client";
 import { formatMoney, formatDateTime, type CurrencyFmt } from "@/lib/format";
 import { usePosT } from "./pos-text";
-import type { CatCustomer, CatMethod, CatRegister, CartLine, QueuedSale } from "./types";
+import type { CatCustomer, CatMethod, CatRegister, CartLine, QueuedSale, DigitalReceiptCfg, ReceiptChoice } from "./types";
+import { DigitalBillPanel, ReceiptChoiceBar, receiptChoiceError } from "./digital-bill";
 
 const methodIcon = (t: string) => (t === "cash" ? Banknote : t === "card" ? CreditCard : t === "wallet" ? Smartphone : Landmark);
 
@@ -19,9 +20,11 @@ export interface PayLine { method_id: number; amount: string; reference: string;
 export interface CatCurrency { code: string; name: string; symbol: string; decimals: number; rate: number; symbol_position?: "before" | "after" }
 export interface PaymentOut { method_id: number; amount: number; reference: string | null; currency_code: string | null; foreign_amount?: number }
 
-export function PayDialog({ open, onOpenChange, total, methods, currency, customer, onComplete, busy, currencies = [], bill = null }: {
+export function PayDialog({ open, onOpenChange, total, methods, currency, customer, onComplete, busy, currencies = [], bill = null, digital = null }: {
   open: boolean; onOpenChange: (o: boolean) => void; total: number; methods: CatMethod[]; currency: CurrencyFmt;
-  customer: CatCustomer | null; onComplete: (payments: PaymentOut[], chargeToAccount: boolean) => void; busy: boolean;
+  customer: CatCustomer | null; onComplete: (payments: PaymentOut[], chargeToAccount: boolean, receipt: ReceiptChoice) => void; busy: boolean;
+  /** v1.5: digital bill settings; shows Paper / WhatsApp / Both. */
+  digital?: DigitalReceiptCfg | null;
   /** Other accepted currencies, with rate = units of the displayed (bill) currency per 1 unit; amounts typed in them are converted at that rate. */
   currencies?: CatCurrency[];
   /** Set when the bill is in another currency than the books: its code, its rate to the main currency and the main currency code. */
@@ -39,11 +42,15 @@ export function PayDialog({ open, onOpenChange, total, methods, currency, custom
   const cash = payable.find((m) => m.type === "cash");
   const [lines, setLines] = React.useState<PayLine[]>([]);
   const [account, setAccount] = React.useState(false);
+  const [receipt, setReceipt] = React.useState<ReceiptChoice>({ mode: "paper", phone: "" });
+  const [receiptErr, setReceiptErr] = React.useState<string | null>(null);
   const firstInput = React.useRef<HTMLInputElement>(null);
   React.useEffect(() => {
     if (open) {
       setLines([{ method_id: cash?.id ?? payable[0]?.id, amount: total.toFixed(currency.decimals), reference: "", currency: "" }]);
       setAccount(false);
+      setReceipt({ mode: digital?.enabled ? digital.default_receipt : "paper", phone: customer?.phone ?? "" });
+      setReceiptErr(null);
       setTimeout(() => firstInput.current?.select(), 50);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -66,6 +73,8 @@ export function PayDialog({ open, onOpenChange, total, methods, currency, custom
   }, [total]);
   const submit = () => {
     if (!valid || busy) return;
+    const rErr = receiptChoiceError(receipt, digital);
+    if (rErr) { setReceiptErr(rErr); return; }
     const r4 = (v: number) => Math.round(v * 1e4) / 1e4;
     onComplete(lines.filter((l) => Number(l.amount) > 0).map((l) => {
       const n = Number(l.amount);
@@ -79,7 +88,7 @@ export function PayDialog({ open, onOpenChange, total, methods, currency, custom
       if (!l.currency) return { method_id: l.method_id, amount: r4(n * bill.rate), reference, currency_code: bill.code, foreign_amount: n };
       if (l.currency === bill.mainCode) return { method_id: l.method_id, amount: n, reference, currency_code: null };
       return { method_id: l.method_id, amount: r4(mainValue(l) * bill.rate), reference, currency_code: l.currency, foreign_amount: n };
-    }), account && remaining > 0);
+    }), account && remaining > 0, digital?.enabled ? receipt : { mode: "paper", phone: "" });
   };
   const single = lines.length === 1;
   const cur = lines[0];
@@ -214,6 +223,7 @@ export function PayDialog({ open, onOpenChange, total, methods, currency, custom
                   )}
                 </div>
               )}
+              {digital?.enabled && <ReceiptChoiceBar value={receipt} onChange={(v) => { setReceipt(v); setReceiptErr(null); }} cfg={digital} error={receiptErr} />}
             </div>
             <button type="submit" className="hidden" />
           </form>
@@ -506,10 +516,16 @@ function EmailReceiptInline({ saleId }: { saleId: number }) {
   );
 }
 
-export interface DoneSale { id?: number; invoice_no: string; total: number; change: number; balance: number; offline?: boolean; currency?: CurrencyFmt; autoPrinted?: boolean }
+export interface DoneSale {
+  id?: number; invoice_no: string; total: number; change: number; balance: number; offline?: boolean; currency?: CurrencyFmt; autoPrinted?: boolean;
+  /** v1.5: the customer asked for a digital bill (number typed on the payment screen). */
+  digital?: { phone: string; paperless: boolean } | null;
+  /** v1.5: phone of the selected customer, offered for the digital bill. */
+  customerPhone?: string | null;
+}
 
-export function DoneDialog({ sale, onClose, currency, canEmail = false, onPrint, printerName }: {
-  sale: DoneSale | null; onClose: () => void; currency: CurrencyFmt; canEmail?: boolean;
+export function DoneDialog({ sale, onClose, currency, canEmail = false, onPrint, printerName, digital = null }: {
+  sale: DoneSale | null; onClose: () => void; currency: CurrencyFmt; canEmail?: boolean; digital?: DigitalReceiptCfg | null;
   /** Prints the receipt on this till's printer (thermal) or through the print dialog (A5/A4). */
   onPrint?: (id: number, format: "thermal" | "a5" | "a4") => void; printerName?: string | null;
 }) {
@@ -532,13 +548,16 @@ export function DoneDialog({ sale, onClose, currency, canEmail = false, onPrint,
                 {sale.autoPrinted && <p className="mt-3 inline-flex items-center gap-1.5 rounded-full bg-success-soft px-3 py-1 text-[12.5px] font-medium text-success animate-fade-in"><Printer className="h-3.5 w-3.5" />Receipt sent to {printerName ?? "the printer"} automatically</p>}
                 {sale.offline && <p className="mt-3 text-[13px] text-muted">It will sync automatically when the connection returns. The final invoice number is assigned on sync.</p>}
               </div>
+              {digital?.enabled && (digital.ask_after_sale || sale.digital) && (
+                <DigitalBillPanel className="mt-4" key={sale.invoice_no} saleId={sale.id ?? null} cfg={digital} initialPhone={sale.digital?.phone ?? sale.customerPhone ?? ""} autoSend={!!sale.digital} />
+              )}
               <div className="mt-5 grid grid-cols-2 gap-2">
                 {sale.id && onPrint && <Button variant="outline" className="col-span-2" onClick={() => onPrint(sale.id!, "thermal")}><Printer className="h-4 w-4" />{t("pos.receipt")}{printerName ? <span className="truncate text-xs text-muted">· {printerName}</span> : null}<kbd className="ml-auto rounded border border-line px-1 text-[10px] text-muted">Ctrl+P</kbd></Button>}
                 {sale.id && onPrint && <Button variant="outline" onClick={() => onPrint(sale.id!, "a5")}><FileText className="h-4 w-4" />A5</Button>}
                 {sale.id && onPrint && <Button variant="outline" onClick={() => onPrint(sale.id!, "a4")}><FileText className="h-4 w-4" />{t("pos.a4_invoice")}</Button>}
                 {sale.id && <Button variant="outline" onClick={() => { window.location.href = `/api/v1/sales/${sale.id}/pdf?format=a4`; }}><FileDown className="h-4 w-4" />PDF</Button>}
                 {sale.id && canEmail && <EmailReceiptInline saleId={sale.id} />}
-                <Button autoFocus size="lg" className="col-span-2 mt-auto" onClick={onClose}>{t("pos.new_sale")} <kbd className="ml-1 rounded bg-white/20 px-1.5 text-xs">Enter</kbd></Button>
+                <Button autoFocus={!sale.digital} size="lg" className="col-span-2 mt-auto" onClick={onClose}>{t("pos.new_sale")} <kbd className="ml-1 rounded bg-white/20 px-1.5 text-xs">Enter</kbd></Button>
               </div>
             </div>
             {sale.id && (

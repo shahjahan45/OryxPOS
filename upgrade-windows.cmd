@@ -1,10 +1,10 @@
 @echo off
 setlocal
 cd /d "%~dp0"
-title OryxPOS upgrade to 1.4.0
+title OryxPOS upgrade to 1.5.0
 echo.
 echo  =====================================================
-echo   OryxPOS upgrade to version 1.4.0
+echo   OryxPOS upgrade to version 1.5.0
 echo   Your data is kept. A backup is made first.
 echo  =====================================================
 echo.

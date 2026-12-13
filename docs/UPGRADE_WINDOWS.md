@@ -1,4 +1,4 @@
-# Upgrading to OryxPOS 1.4 on Windows (from 1.1, 1.2 or 1.3)
+# Upgrading to OryxPOS 1.5 on Windows (from 1.1, 1.2, 1.3 or 1.4)
 
 This keeps all your products, sales, customers and settings. The upgrade only **adds** new
 tables and columns, and it runs as one transaction: if anything goes wrong, the database is left
@@ -8,7 +8,7 @@ Time needed: about 10 minutes.
 
 ## Before you start
 
-- Your old POS folder (version 1.1, 1.2 or 1.3) with its `.env` file.
+- Your old POS folder (version 1.1 to 1.4) with its `.env` file.
 - PostgreSQL running as before (the POS worked yesterday = it is running).
 - Node.js 20 or newer (`node -v` in a Command Prompt shows the version).
 
@@ -16,14 +16,14 @@ Time needed: about 10 minutes.
 
 1. **Stop the old POS.** Close the Command Prompt window that runs `npm start` or `npm run dev`
    (or press `Ctrl+C` in it).
-2. **Unzip version 1.4 into a new folder**, for example `C:\OryxPOS-1.4`. Open the `source` folder
+2. **Unzip version 1.5 into a new folder**, for example `C:\OryxPOS-1.5`. Open the `source` folder
    inside it: that is the new POS folder (it contains `package.json` and `upgrade-windows.cmd`).
    Keep the old folder until you have checked that everything works.
 3. **Copy your `.env` file** from the old POS folder into the new POS folder.
 4. **Double-click `upgrade-windows.cmd`** in the new POS folder. It will:
    1. install the packages,
    2. back up the database into the `backups` folder,
-   3. upgrade the database to 1.4.0 (from an older version it applies each step in order),
+   3. upgrade the database to 1.5.0 (from an older version it applies each step in order),
    4. build the app.
 
    Wait until it says **Done**. If Windows asks whether to allow Node.js through the firewall,
@@ -32,6 +32,12 @@ Time needed: about 10 minutes.
    opens the app window). For desktop shortcuts and automatic start with Windows, double-click
    `install-windows.cmd` once: with your `.env` in place it keeps your database and only adds the
    shortcuts. You can also still run `npm start` and open <http://localhost:3000>.
+
+   **New in 1.5:** digital bills on WhatsApp are switched on, with paper still the default.
+   After a sale, type the customer's mobile number and press **WhatsApp**: WhatsApp opens with the
+   bill typed in, press **Send** there. The till PC needs WhatsApp (or WhatsApp Business) installed
+   and signed in with the shop's number, or WhatsApp Web open in the browser. Settings are under
+   Settings > Digital bills.
 
    **New in 1.4:** after signing in, cashiers land on the **POS home**. Choose which till each
    register uses (Standard or **Supermarket**) under Settings > Branches & registers, and set the

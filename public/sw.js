@@ -1,6 +1,6 @@
 /* OryxPOS service worker: keeps the app shell (POS screen + static assets) available offline.
    API calls are never cached; offline sales are queued by the POS screen itself (localStorage) and synced later. */
-const VERSION = "oryxpos-v1.4.0";
+const VERSION = "oryxpos-v1.5.0";
 const SHELL = ["/pos", "/icon.svg", "/manifest.webmanifest"];
 
 self.addEventListener("install", (e) => {

@@ -31,6 +31,8 @@ const PAGES = [
   "/reminders", "/sales?per_page=10&page=3",
   // v1.4 screens
   "/pos/home", "/pos/market", "/print/test?paper=58mm&template=market&preview=1", "/print/sales/1?paper=58mm&template=market&copies=2",
+  // v1.5 screens
+  "/settings/digital-bills", "/sales/digital-bills",
 ];
 /** Cashier-type roles sign in on the cashier screen (v1.3) and are kept on the POS. */
 const POS_ONLY = new Set(["cashier", "sales"]);
@@ -259,6 +261,35 @@ for (const [user, pw] of ROLES) {
   (await page.getByTestId("market-last-sale").waitFor({ timeout: 20000 }).then(() => true).catch(() => false)) ? pass("Supermarket cash sale completed with F10") : fail("Supermarket sale did not complete");
   (await page.locator('[data-testid="market-cart"] li').count()) === 0 ? pass("Cart cleared for the next customer") : fail("Cart not cleared");
   if (errors.length) fail("v1.4 page errors: " + errors.join(" | ").slice(0, 300));
+  await ctx.close();
+}
+
+// ---------------------------------------------------------------- v1.5: digital bill on WhatsApp
+{
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  await ctx.route(/wa\.me|whatsapp\.com/, (r) => r.fulfill({ status: 200, contentType: "text/html", body: "<p>WhatsApp</p>" }));
+  const popups = [];
+  ctx.on("page", async (pg) => { await pg.waitForLoadState("domcontentloaded").catch(() => {}); popups.push(pg.url()); });
+  const page = await ctx.newPage();
+  const errors = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await login(page, "cashier", "Demo@12345");
+  await page.goto(BASE + "/pos", { waitUntil: "networkidle" });
+  if (await page.getByRole("button", { name: "Open register" }).count()) { await page.fill("#or-f", "100"); await page.getByRole("button", { name: "Open register" }).click(); await page.waitForTimeout(1200); }
+  await page.locator('section[aria-label="Products"] button[data-product]:not([disabled])').first().click();
+  await page.keyboard.press("F9");
+  await page.getByRole("radio", { name: "WhatsApp" }).click();
+  await page.getByTestId("receipt-choice-phone").fill("5512 3456");
+  await page.getByRole("button", { name: /Complete sale/ }).click();
+  await page.getByRole("heading", { name: "Sale completed" }).waitFor({ timeout: 20000 });
+  (await page.getByText(/sent to .* automatically/).count()) === 0 ? pass("WhatsApp-only bill: no paper receipt printed") : fail("Paper receipt printed for a WhatsApp-only bill");
+  // the WhatsApp button gets the focus, so Enter sends
+  await page.waitForFunction(() => document.activeElement?.getAttribute("data-testid") === "digital-bill-send", null, { timeout: 5000 }).catch(() => {});
+  await page.keyboard.press("Enter");
+  await page.getByText(/WhatsApp opened for/).first().waitFor({ timeout: 10000 }).then(() => pass("Digital bill prepared and WhatsApp opened")).catch(() => fail("Digital bill not prepared"));
+  await page.waitForTimeout(1500);
+  popups.some((u) => u.startsWith("https://wa.me/97455123456?text=")) ? pass("WhatsApp opened with the customer's number and the bill") : fail("WhatsApp window not opened: " + popups.join(", "));
+  if (errors.length) fail("v1.5 page errors: " + errors.join(" | ").slice(0, 300));
   await ctx.close();
 }
 
