@@ -1,3 +1,4 @@
+import { countRows } from "@/lib/denominations";
 import { notFound } from "next/navigation";
 import { Printer } from "lucide-react";
 import { sql } from "@/server/db";
@@ -54,6 +55,18 @@ export default async function SessionPage({ params, searchParams }: { params: Pr
                 {sess.close_note && <p className="pt-1 text-[13px] text-muted">Note: {sess.close_note}</p>}
               </>}
             </dl>
+            {!open && countRows(sess.denominations as Record<string, number> | null).length > 0 && (
+              <div className="mt-4 border-t border-line pt-3" data-testid="session-denominations">
+                <p className="mb-2 text-[13px] font-medium">Cash counted by denomination</p>
+                <table className="w-full text-sm">
+                  <tbody>
+                    {countRows(sess.denominations as Record<string, number>).map((r) => (
+                      <tr key={r.value}><td className="num py-0.5 text-muted">{r.value >= 1 ? r.value : r.value.toFixed(2)} × {r.count}</td><td className="py-0.5 text-right"><M v={r.amount} /></td></tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </CardBody>
         </Card>
         <Card>

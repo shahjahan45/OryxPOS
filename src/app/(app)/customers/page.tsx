@@ -11,12 +11,14 @@ import { ListControls } from "@/components/shared/list-controls";
 import { Pagination, pageParams } from "@/components/shared/pagination";
 import { EntityForm } from "@/components/shared/entity-form";
 import { M } from "@/components/shared/fmt";
+import { listPriceLevels } from "@/server/services/price-levels";
 import { customerFields } from "./fields";
 
 export const metadata = { title: "Customers" };
 
 export default async function CustomersPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
   const ctx = await pageCtx("customers.view");
+  const priceLevels = await listPriceLevels(true);
   const sp = await searchParams;
   const { page, perPage, offset } = pageParams(sp);
   const q = sp.q?.trim() ?? "";
@@ -35,7 +37,7 @@ export default async function CustomersPage({ searchParams }: { searchParams: Pr
   return (
     <>
       <PageHeader title="Customers" description="Profiles, balances, credit limits and statements."
-        actions={canCreate && <EntityForm title="New customer" endpoint="/api/v1/resources/customers" fields={customerFields(true)} size="lg" initial={{ type: "individual", is_active: true, credit_limit: 0 }} trigger={<Button><Plus className="h-4 w-4" />New customer</Button>} successMessage="Customer created" />} />
+        actions={canCreate && <EntityForm title="New customer" endpoint="/api/v1/resources/customers" fields={customerFields(true, priceLevels)} size="lg" initial={{ type: "individual", is_active: true, credit_limit: 0 }} trigger={<Button><Plus className="h-4 w-4" />New customer</Button>} successMessage="Customer created" />} />
       <Card>
         <ListControls placeholder="Name, phone, email or code" filters={[
           { name: "balance", label: "Balance", type: "select", options: [{ value: "owing", label: "Owes money" }, { value: "credit", label: "Has credit" }] },

@@ -1,3 +1,6 @@
+import { smsAvailability } from "./sms-notifications";
+import { listPriceLevels } from "./price-levels";
+import { maybeAutoUpdateRates } from "./currencies";
 import { sql } from "../db";
 import { type Ctx } from "../auth";
 import { businessToday, getSettings } from "../settings";
@@ -13,6 +16,9 @@ function productCols(branchId: number, today: string) {
   return sql`p.id, p.name, p.sku, p.barcode, p.selling_price as price, coalesce(t.rate,0) as tax_rate, p.category_id, p.image_url,
       p.track_stock, coalesce(u.short_name,'') as unit, coalesce(u.allow_decimal,false) as allow_decimal,
       b.name as brand, p.track_batches,
+      -- v1.7: prices at other price levels { levelId: price } (null when none)
+      (select jsonb_object_agg(pp.price_level_id::text, pp.price) from product_prices pp join price_levels pl on pl.id = pp.price_level_id
+        where pp.product_id = p.id and pl.is_active and not pl.is_default) as level_prices,
       case when p.track_batches then coalesce((select sum(pb.quantity) from product_batches pb where pb.product_id = p.id and pb.branch_id = ${branchId}
         and pb.quantity > 0 and (pb.expiry_date is null or pb.expiry_date >= ${today}::date)), 0) else coalesce(sl.quantity,0) end as stock`;
 }
@@ -31,6 +37,8 @@ export async function posCatalog(ctx: Ctx, opts: { products?: boolean } = {}) {
     select p.id, p.name, p.sku, p.barcode, p.selling_price as price, coalesce(t.rate,0) as tax_rate, p.category_id, p.image_url,
       p.track_stock, coalesce(u.short_name,'') as unit, coalesce(u.allow_decimal,false) as allow_decimal,
       b.name as brand, p.track_batches,
+      (select jsonb_object_agg(pp.price_level_id::text, pp.price) from product_prices pp join price_levels pl on pl.id = pp.price_level_id
+        where pp.product_id = p.id and pl.is_active and not pl.is_default) as level_prices,
       -- batch-tracked: only stock that has not expired can be sold
       case when p.track_batches then coalesce((select sum(pb.quantity) from product_batches pb where pb.product_id = p.id and pb.branch_id = ${ctx.branchId}
         and pb.quantity > 0 and (pb.expiry_date is null or pb.expiry_date >= ${businessToday(settings)}::date)), 0) else coalesce(sl.quantity,0) end as stock
@@ -39,7 +47,7 @@ export async function posCatalog(ctx: Ctx, opts: { products?: boolean } = {}) {
     where p.deleted_at is null and p.is_active and not p.has_variants order by p.name`;
   const categories = await sql`select id, name, parent_id from categories where deleted_at is null order by sort_order, name`;
   const methods = await sql`select id, code, name, type from payment_methods where is_active order by sort_order`;
-  const customers = await sql`select id, code, name, phone, balance, credit_limit, is_walk_in from customers
+  const customers = await sql`select id, code, name, phone, balance, credit_limit, is_walk_in, price_level_id from customers
     where deleted_at is null and is_active order by is_walk_in desc, name limit 2000`;
   const registers = await sql`select r.id, r.name, r.printer_id, r.invoice_printer_id, r.label_printer_id, r.pos_mode, s.id as session_id, s.user_id as session_user_id, u.name as session_user
     from registers r left join register_sessions s on s.register_id = r.id and s.status = 'open' left join users u on u.id = s.user_id
@@ -47,20 +55,25 @@ export async function posCatalog(ctx: Ctx, opts: { products?: boolean } = {}) {
   const salespeople = await sql`select u.id, u.name from users u join roles r on r.id = u.role_id
     where u.deleted_at is null and u.status = 'active' and r.slug in ('salesperson','cashier','branch_manager')
       and (exists (select 1 from user_branches ub where ub.user_id = u.id and ub.branch_id = ${ctx.branchId})) order by u.name`;
-  const [branch] = await sql`select id, name, code, address, phone, default_currency from branches where id = ${ctx.branchId}`;
+  // v1.6: refresh exchange rates in the background when automatic updates are on and due
+  void maybeAutoUpdateRates().catch(() => {});
+  const [branch] = await sql`select id, name, code, address, phone, default_currency, country from branches where id = ${ctx.branchId}`;
   const currencies = (await sql`select code, name, symbol, decimals, rate, symbol_position from currencies where is_active and code <> ${settings.currency.code.toUpperCase()} order by sort_order, code`)
     .map((c) => ({ code: c.code, name: c.name, symbol: c.symbol, decimals: Number(c.decimals), rate: Number(c.rate), symbol_position: c.symbol_position as "before" | "after" }));
   const printers = (await sql`select id, name, connection, address, port, paper, chars_per_line, cut, open_drawer, print_logo, baud_rate, is_default,
         purpose, copies, auto_print, template, label_width_mm, label_height_mm
       from printers where branch_id = ${ctx.branchId} and is_active and deleted_at is null order by is_default desc, name`)
     .map((p) => ({ ...p, id: Number(p.id), port: p.port == null ? null : Number(p.port), chars_per_line: Number(p.chars_per_line), baud_rate: p.baud_rate == null ? null : Number(p.baud_rate), copies: Number(p.copies ?? 1) }));
+  // v1.7: price levels (Default, Family, Wholesale…) the till can bill at
+  const price_levels = (await listPriceLevels(true)).map((l) => ({ id: Number(l.id), name: l.name, is_default: l.is_default }));
   return {
-    products, categories, methods, customers, registers, salespeople, branch, currencies, printers,
+    products, categories, methods, customers, registers, salespeople, branch, currencies, printers, price_levels,
     settings: { currency: settings.currency, tax: settings.tax, pos: settings.pos, receipt: settings.receipt, business: settings.business, barcode: settings.barcode,
       email_receipts: settings.email.send_receipts && emailConfigured(),
       // v1.5: what the till needs for digital bills (no API ids or secrets)
       digital_receipt: { enabled: settings.digital_receipt.enabled, ask_after_sale: settings.digital_receipt.ask_after_sale, default_receipt: settings.digital_receipt.default_receipt,
-        country: settings.digital_receipt.country, whatsapp_mode: settings.digital_receipt.whatsapp_mode, whatsapp_open: settings.digital_receipt.whatsapp_open } },
+        country: (branch?.country as string | null) || settings.digital_receipt.country, whatsapp_mode: settings.digital_receipt.whatsapp_mode, whatsapp_open: settings.digital_receipt.whatsapp_open,
+        require_consent: settings.digital_receipt.require_consent, sms: await smsAvailability(ctx.branchId).then((a) => (a.enabled ? { enabled: true, ready: a.ready, gateway: a.gateway } : null)) } },
     messages: Object.fromEntries(Object.entries(settings.locale.overrides ?? {}).filter(([k]) => k.startsWith("pos.") || k.startsWith("receipt."))),
     generated_at: new Date().toISOString(),
   };

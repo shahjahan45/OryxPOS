@@ -1,10 +1,10 @@
 @echo off
 setlocal
 cd /d "%~dp0"
-title OryxPOS upgrade to 1.5.0
+title OryxPOS upgrade to 1.7.0
 echo.
 echo  =====================================================
-echo   OryxPOS upgrade to version 1.5.0
+echo   OryxPOS upgrade to version 1.7.0
 echo   Your data is kept. A backup is made first.
 echo  =====================================================
 echo.
@@ -25,6 +25,14 @@ if errorlevel 1 (
   echo.
   pause
   exit /b 1
+)
+
+rem v1.6: WhatsApp and SMS credentials are stored encrypted with APP_SECRET. Add one if missing.
+findstr /b /c:"APP_SECRET=" .env >nul 2>nul
+if errorlevel 1 (
+  node -e "require('fs').appendFileSync('.env','\r\nAPP_SECRET='+require('crypto').randomBytes(32).toString('hex')+'\r\n')"
+  echo  Added a new APP_SECRET to .env ^(keep this file safe^).
+  echo.
 )
 
 echo  Close the old POS or OryxPOS server window first ^(the one running "npm start" or "npm run dev"^).

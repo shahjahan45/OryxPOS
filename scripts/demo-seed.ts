@@ -14,6 +14,7 @@ import type { Ctx, CurrentUser } from "../src/server/auth";
 import { createResource, updateResource } from "../src/server/services/resources";
 import { createProduct, createPurchase, createExpense, createAdjustment, createTransfer, receiveTransfer, paySupplier } from "../src/server/services/inventory";
 import { openRegister, closeRegister, cashMovement, sessionSummary } from "../src/server/services/registers";
+import { breakDown, denominationsFor } from "../src/lib/denominations";
 import { checkout, createReturn, voidSale, receiveCustomerPayment } from "../src/server/services/sales";
 import { createVariants } from "../src/server/services/inventory";
 import { createPurchaseOrder, setPurchaseOrderStatus } from "../src/server/services/purchase-orders";
@@ -53,6 +54,7 @@ async function main() {
   if (n > 0) throw new Error("Products already exist. Run the demo seed only on a freshly installed database.");
   console.log("Seeding demo data …");
   await sql`alter table stock_movements disable trigger stock_movements_no_update`;
+  const demoCurrency = String((await sql`select value->>'code' as code from settings where key = 'currency'`)[0]?.code ?? "USD");
 
   // ---------------- settings & org
   await sql`update settings set value = value || ${sql.json({ name: "Demo Store", legal_name: "Demo Store Ltd.", address: "12 Market Street, City Centre", phone: "+1 555 0100", email: "hello@demostore.example", website: "demostore.example", tax_number: "TAX-123456" })} where key = 'business'`;
@@ -158,6 +160,8 @@ async function main() {
   const now = new Date();
   const dayStart = (offset: number) => { const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate())); d.setUTCDate(d.getUTCDate() - offset); return d; };
   const at = (d: Date, h: number, m = 0) => new Date(d.getTime() + (h * 60 + m) * 60000);
+  // today's demo sales happen before the moment the demo is loaded, never later in the day
+  const notFuture = (t: Date) => (t.getTime() < Date.now() - 120_000 ? t : new Date(Math.max(dayStart(0).getTime(), Date.now() - 120_000 - Math.floor(rand() * 6 * 3600_000))));
   const [cash] = await sql`select id from payment_methods where code = 'cash'`;
   const methods = await sql`select id, type from payment_methods where type in ('card','wallet','bank')`;
   const expCats = Object.fromEntries((await sql`select name, id from expense_categories`).map((e) => [e.name, e.id]));
@@ -210,7 +214,7 @@ async function main() {
             throw e;
           });
           if (r) {
-            const t = at(day, between(9, 20), between(0, 59));
+            const t = notFuture(at(day, between(9, 20), between(0, 59)));
             await backdate("sales", "id", r.id, "created_at", t);
             await sql`update sale_payments set created_at = ${t} where sale_id = ${r.id}`;
             await sql`update stock_movements set created_at = ${t} where reference_type = 'sale' and reference_id = ${r.id}`;
@@ -233,7 +237,7 @@ async function main() {
             lines: [{ product_id: p.id, qty, discount_type: null, discount_value: 0 }], cart_discount_type: null, cart_discount_value: 0, discount_reason: null,
             payments: [{ method_id: pick(methods).id, amount: total, reference: `TXN${between(100000, 999999)}`, currency_code: null }], note: null, due_date: null, approval: null,
             source: "online", offline_receipt_no: null, offline_created_at: null, currency_code: null });
-          const t = at(day, between(9, 20), between(0, 59));
+          const t = notFuture(at(day, between(9, 20), between(0, 59)));
           await backdate("sales", "id", r.id, "created_at", t);
           await sql`update sale_payments set created_at = ${t} where sale_id = ${r.id}`;
           await sql`update stock_movements set created_at = ${t} where reference_type = 'sale' and reference_id = ${r.id}`;
@@ -250,7 +254,8 @@ async function main() {
       if (!isToday) {
         const sum = await sessionSummary(sql, sess.id);
         const diff = rand() < 0.8 ? 0 : (rand() < 0.5 ? -1 : 1) * between(1, 5);
-        await closeRegister(ctx, sess.id, { counted_cash: Math.round((sum.expected_cash + diff) * 100) / 100, denominations: null, note: diff ? "Counting difference" : null });
+        const counted = Math.round((sum.expected_cash + diff) * 100) / 100;
+        await closeRegister(ctx, sess.id, { counted_cash: counted, denominations: breakDown(counted, denominationsFor(demoCurrency)), note: diff ? "Counting difference" : null });
         await backdate("register_sessions", "id", sess.id, "closed_at", at(day, 21));
       }
     }
@@ -302,7 +307,7 @@ async function main() {
   const [mgrSess] = await sql`select id from register_sessions where user_id = ${manager} and status = 'open'`;
   if (mgrSess) {
     const sum = await sessionSummary(sql, mgrSess.id);
-    await closeRegister(managerCtx, mgrSess.id, { counted_cash: sum.expected_cash, denominations: null, note: null });
+    await closeRegister(managerCtx, mgrSess.id, { counted_cash: sum.expected_cash, denominations: breakDown(sum.expected_cash, denominationsFor(demoCurrency)), note: null });
   }
   for (let i = 0; i < 3; i++) {
     const s = pick(recentMain.slice(-200));
@@ -418,6 +423,7 @@ async function main() {
     thermal_template: "elegant", auto_print: true, show_promo: true, promo_style: "coupon",
     promo_title: "10% off your next visit", promo_text: "Bring this receipt within 30 days.\nNot valid with other offers.",
     social_text: "@demostore · www.demostore.example",
+    return_policy: "Exchanges within 7 days with this receipt. Items must be unused and in their original packing. Fresh food is not exchanged.",
   })}) on conflict (key) do update set value = settings.value || excluded.value`;
   console.log("  v1.3 demo: reminders, receipt promotion, cashier PIN 1111");
 
@@ -443,6 +449,131 @@ async function main() {
     }
   }
   console.log("  v1.5 demo: digital bills on WhatsApp (click-to-send), 3 sent today");
+
+  // ---------------- v1.6: saved PDF invoices, branch countries, a foreign-currency expense and a communication log
+  {
+    await sql`update branches set country = 'QA' where deleted_at is null`;
+    const { ensureInvoicePdf } = await import("../src/server/services/invoice-documents");
+    // every demo sale queued its PDF in the background; keep only the latest six so the demo stays small
+    // (any other invoice's PDF is made and saved the first time someone opens it)
+    const { drainBackground } = await import("../src/server/background");
+    await drainBackground();
+    await sql`delete from invoice_documents`;
+    const latest = await sql`select id from sales where status = 'completed' order by id desc limit 6`;
+    for (const r of latest) await ensureInvoicePdf(null, Number(r.id), "a4", "sale");
+    const [aed] = await sql`select code from currencies where code = 'AED' and is_active`;
+    if (aed) {
+      const bank = methods.find((m) => m.type === "bank")!;
+      await createExpense(adminCtx, { category_id: expCats.Transport ?? expCats.Other, method_id: bank.id, amount: 150, tax_amount: 0, expense_date: new Date().toISOString().slice(0, 10), reference: "Courier, Dubai supplier", note: "Paid in dirhams", currency_code: "AED" });
+    }
+    // the click-to-send bills of v1.5 in the log, plus three automatic messages with their delivery history
+    const drs = await sql`select id, sale_id, branch_id, phone, created_by, created_at from digital_receipts order by id`;
+    for (const d of drs) {
+      const [m] = await sql`insert into messages (channel, provider, purpose, sale_id, branch_id, digital_receipt_id, phone, country, status, consent, created_by, sent_at, created_at, updated_at)
+        values ('whatsapp', 'click', 'invoice', ${d.sale_id}, ${d.branch_id}, ${d.id}, ${d.phone}, ${d.phone.startsWith("94") ? "LK" : "QA"}, 'handed_off', true, ${d.created_by}, ${d.created_at}, ${d.created_at}, ${d.created_at}) returning id`;
+      await sql`update digital_receipts set message_id = ${m.id} where id = ${d.id}`;
+      await sql`insert into message_events (message_id, status, detail, created_at) values (${m.id}, 'handed_off', 'Opened in WhatsApp for the cashier to send', ${d.created_at})`;
+      await sql`insert into contact_consents (phone, channel, sale_id, given_by) values (${d.phone}, 'whatsapp', ${d.sale_id}, ${d.created_by}) on conflict do nothing`;
+    }
+    const older = await sql`select id, branch_id, cashier_id, created_at from sales where status = 'completed' and branch_id = ${main.id} order by id desc offset 3 limit 3`;
+    const demo = [
+      { channel: "whatsapp", provider: "meta", phone: "97455001122", status: "read", events: ["queued", "sent", "delivered", "read"], error: null },
+      { channel: "sms", provider: "ooredoo", phone: "97433004455", status: "delivered", events: ["queued", "sent", "delivered"], error: null },
+      { channel: "whatsapp", provider: "meta", phone: "97455998877", status: "failed", events: ["queued", "sent", "failed"], error: "Message undeliverable. Receiver is not on WhatsApp (code 131026)" },
+    ];
+    for (const [i, r] of older.entries()) {
+      const x = demo[i];
+      const at = new Date(new Date(r.created_at).getTime() + 60_000);
+      const [m] = await sql`insert into messages (channel, provider, purpose, sale_id, branch_id, phone, country, template, status, attempts, provider_message_id, error, error_code, consent, created_by,
+          created_at, updated_at, sent_at, delivered_at, read_at, failed_at)
+        values (${x.channel}, ${x.provider}, 'invoice', ${r.id}, ${r.branch_id}, ${x.phone}, 'QA', ${x.channel === "whatsapp" ? "digital_bill" : null}, ${x.status}, 1, ${`demo-${r.id}`},
+          ${x.error}, ${x.error ? "UNDELIVERED" : null}, true, ${r.cashier_id}, ${at}, ${at}, ${at},
+          ${x.status === "read" || x.status === "delivered" ? at : null}, ${x.status === "read" ? at : null}, ${x.status === "failed" ? at : null}) returning id`;
+      for (const e of x.events) await sql`insert into message_events (message_id, status, detail, created_at) values (${m.id}, ${e}, ${e === "failed" ? x.error : e === "sent" ? `Accepted by ${x.provider === "meta" ? "WhatsApp" : "Ooredoo"}` : null}, ${at})`;
+      await sql`insert into contact_consents (phone, channel, sale_id, given_by) values (${x.phone}, ${x.channel}, ${r.id}, ${r.cashier_id}) on conflict do nothing`;
+    }
+  }
+  console.log("  v1.6 demo: saved PDF invoices, branches in Qatar, an AED expense, communication log with delivered, read and failed messages");
+
+  // ---------------- v1.7: Wholesale and Family prices, customers on those levels, two quotations
+  {
+    const { bulkLevelPrices, listPriceLevels } = await import("../src/server/services/price-levels");
+    const { createQuotation, setQuotationStatus } = await import("../src/server/services/quotations");
+    const { quotationSchema } = await import("../src/lib/schemas");
+    const levels = await listPriceLevels(true);
+    const wholesale = levels.find((l) => l.code === "wholesale")!.id, family = levels.find((l) => l.code === "family")!.id;
+    await bulkLevelPrices(adminCtx, { level_id: wholesale, percent_off: 8, round_to: 0.05 });
+    await bulkLevelPrices(adminCtx, { level_id: family, percent_off: 3, round_to: 0.05 });
+    await sql`update customers set price_level_id = ${wholesale} where id = ${business}`;
+    await sql`update customers set price_level_id = ${family} where id = ${customers[1]}`;
+    const goods = await sql`select id from products where is_active and not has_variants and deleted_at is null and track_stock order by id limit 6`;
+    const q1 = await createQuotation(managerCtx, quotationSchema.parse({ customer_id: business, note: "Weekly cafe supplies. Delivery on Thursday morning.",
+      lines: goods.slice(0, 4).map((g, i) => ({ product_id: Number(g.id), qty: [12, 6, 24, 10][i] })) }));
+    const q2 = await createQuotation(managerCtx, quotationSchema.parse({ customer_name: "Al Noor Catering", customer_phone: "+974 5512 3344", valid_days: 7,
+      lines: goods.slice(2, 6).map((g, i) => ({ product_id: Number(g.id), qty: [5, 8, 3, 15][i] })) }));
+    await setQuotationStatus(managerCtx, q2.id, "accept");
+    console.log(`  v1.7 demo: Wholesale (8 % off) and Family (3 % off) prices, ${q1.quote_no} open and ${q2.quote_no} accepted`);
+  }
+
+  // ---------------- v1.7 Phase C: opening balances, weekly cash banking, other income, owner money, cheques and assets
+  {
+    const f = await import("../src/server/services/finance");
+    const { voucherSchema, chequeSchema, assetSchema } = await import("../src/lib/schemas");
+    const day = (offset: number) => dayStart(offset).toISOString().slice(0, 10);
+    const [cashAcc] = await sql`select id from money_accounts where type = 'cash' order by id limit 1`;
+    const [bankAcc] = await sql`select id from money_accounts where type = 'bank' order by id limit 1`;
+    await sql`update money_accounts set opening_balance = 1500, note = 'Float and safe at the start' where id = ${cashAcc.id}`;
+    await sql`update money_accounts set name = 'QNB current account', bank_name = 'QNB', account_no = '0012-345678-001', opening_balance = 85000 where id = ${bankAcc.id}`;
+    const wallet = await createResource(adminCtx, "money_accounts", { name: "Ooredoo Money wallet", type: "wallet", opening_balance: 0 });
+    await sql`update payment_methods set account_id = ${wallet.id} where type = 'wallet'`;
+    for (let w = 12; w >= 1; w--) {
+      await f.transferMoney(adminCtx, { from_account_id: Number(cashAcc.id), to_account_id: Number(bankAcc.id), amount: between(70, 80) * 100, entry_date: day(w * 7 - 1), reference: `Deposit slip ${between(100000, 999999)}` });
+    }
+    const cats = Object.fromEntries((await sql`select id, name from income_categories`).map((c) => [c.name, Number(c.id)]));
+    for (const [off, cat, amt, from] of [[80, "Commission received", 450, "Soft drinks distributor"], [50, "Rent received", 1200, "ATM space, Doha Bank"], [20, "Rent received", 1200, "ATM space, Doha Bank"], [12, "Scrap sales", 85, "Cardboard recycler"], [5, "Discount received", 260, "Rice supplier, early payment"]] as const) {
+      await f.createVoucher(adminCtx, voucherSchema.parse({ kind: "other_income", account_id: cat === "Scrap sales" ? cashAcc.id : bankAcc.id, amount: amt, entry_date: day(off), income_category_id: cats[cat], party_name: from }));
+    }
+    await f.createVoucher(adminCtx, voucherSchema.parse({ kind: "owner_capital", account_id: bankAcc.id, amount: 15000, entry_date: day(88), party_name: "Owner", note: "Extra capital for the new chiller and shelving" }));
+    for (const off of [60, 30, 2]) await f.createVoucher(adminCtx, voucherSchema.parse({ kind: "owner_drawing", account_id: off === 2 ? cashAcc.id : bankAcc.id, amount: off === 2 ? 300 : 2500, entry_date: day(off), party_name: "Owner" }));
+    const [buyer] = await sql`select id from customers where id = ${business}`;
+    const supplierIds = suppliers.slice(0, 2);
+    await sql`update suppliers set balance = balance + 4200 where id = ${supplierIds[0]}`;
+    const ch = async (input: Record<string, unknown>) => (await f.createCheque(adminCtx, chequeSchema.parse(input))).id;
+    const c1 = await ch({ direction: "received", cheque_no: "104512", bank_name: "Doha Bank", customer_id: buyer.id, amount: 650, issue_date: day(25), due_date: day(20), account_id: bankAcc.id });
+    await f.chequeAction(adminCtx, c1, { action: "deposit", date: day(20), account_id: Number(bankAcc.id) });
+    await f.chequeAction(adminCtx, c1, { action: "clear", date: day(18) });
+    const c2 = await ch({ direction: "received", cheque_no: "551208", bank_name: "Commercial Bank", party_name: "Al Noor Catering", amount: 980, issue_date: day(15), due_date: day(10) });
+    await f.chequeAction(adminCtx, c2, { action: "bounce", date: day(9), reason: "Insufficient funds" });
+    await ch({ direction: "received", cheque_no: "104577", bank_name: "Doha Bank", customer_id: buyer.id, amount: 720, issue_date: day(3), due_date: day(-2), account_id: bankAcc.id, note: "Post-dated" });
+    await ch({ direction: "received", cheque_no: "300190", bank_name: "QIIB", party_name: "Pearl Restaurant", amount: 1450, issue_date: day(6), due_date: day(1) });
+    const c5 = await ch({ direction: "issued", cheque_no: "000871", bank_name: "QNB", supplier_id: supplierIds[0], amount: 4200, issue_date: day(40), due_date: day(35), account_id: bankAcc.id });
+    await f.chequeAction(adminCtx, c5, { action: "clear", date: day(34) });
+    await ch({ direction: "issued", cheque_no: "000872", bank_name: "QNB", supplier_id: supplierIds[1], amount: 3100, issue_date: day(4), due_date: day(-10), account_id: bankAcc.id });
+    const asset = async (input: Record<string, unknown>) => (await f.createAsset(adminCtx, assetSchema.parse(input))).id;
+    await asset({ name: "2-door upright chiller", category: "Refrigeration", purchase_date: day(87), cost: 9800, useful_life_months: 84, salvage_value: 500, serial_no: "CH-22018", paid_from_account_id: bankAcc.id });
+    await asset({ name: "Gondola shelving (12 bays)", category: "Furniture & fittings", purchase_date: day(86), cost: 7200, useful_life_months: 120, paid_from_account_id: bankAcc.id });
+    await asset({ name: "POS terminals and receipt printers", category: "Computers & POS hardware", purchase_date: "2025-06-01", cost: 6400, useful_life_months: 36, serial_no: "POS-01/02" });
+    await asset({ name: "Delivery van", category: "Vehicles", purchase_date: "2024-03-15", cost: 48000, useful_life_months: 96, salvage_value: 8000, serial_no: "Plate 123456" });
+    const scale = await asset({ name: "Old weighing scale", category: "Equipment", purchase_date: "2023-02-01", cost: 900, useful_life_months: 48 });
+    await f.disposeAsset(adminCtx, scale, { disposed_on: day(45), amount: 120, account_id: Number(cashAcc.id), note: "Sold when the new scale came" });
+    console.log("  v1.7 demo: cash, QNB and wallet accounts, weekly cash banking, other income, owner capital and drawings, 6 cheques, 5 fixed assets");
+  }
+
+  // ---------------- v1.7 Phase E: customer follow-ups and visit history
+  {
+    const { createFollowup, followupAction } = await import("../src/server/services/followups");
+    const { followupSchema } = await import("../src/lib/schemas");
+    const day = (offset: number) => dayStart(offset).toISOString().slice(0, 10);
+    const fu = async (ctx: typeof adminCtx, customer: number, input: Record<string, unknown>) => (await createFollowup(ctx, customer, followupSchema.parse(input))).id;
+    await fu(managerCtx, business, { mode: "log", kind: "visit", subject: "Visited the cafe, showed the new coffee range", due_date: day(30), note: "Interested in 1 kg packs at wholesale price." });
+    const a = await fu(managerCtx, business, { mode: "plan", kind: "call", subject: "Ask about the weekly supplies order", due_date: day(14) });
+    await followupAction(managerCtx, a, { action: "done", outcome: "Ordered 20 bags of rice and 12 trays of eggs.", next_date: day(-3), next_subject: "Confirm the next weekly order" });
+    await fu(managerCtx, business, { mode: "plan", kind: "whatsapp", subject: "Send the new wholesale price list", due_date: day(1) });
+    await fu(managerCtx, customers[1], { mode: "plan", kind: "call", subject: "Tell them the baby formula is back in stock", due_date: day(0) });
+    await fu(managerCtx, customers[2], { mode: "log", kind: "call", subject: "Complaint about a late delivery", due_date: day(6), note: "Apologised and gave a 10 % voucher." });
+    await fu(managerCtx, customers[3], { mode: "plan", kind: "visit", subject: "Collect the overdue balance", due_date: day(-7), assigned_to: manager });
+    console.log("  v1.7 demo: customer follow-ups (open, overdue, done) and visit history; cash counted by denomination on every closing");
+  }
 
   await sql`alter table stock_movements enable trigger stock_movements_no_update`;
   console.log("✓ Demo data ready. Sign in as admin / Admin@12345 (others: Demo@12345).");

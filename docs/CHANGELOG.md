@@ -1,5 +1,135 @@
 # Changelog
 
+## 1.7.0 (2026-12-13): bill preview, price levels, quotations, cash & bank, financial statements, follow-ups
+
+Upgrade a 1.6.0 (or older) database with `npm run db:migrate` after a backup, or on Windows
+double-click `upgrade-windows.cmd`. The upgrade only **adds** tables, columns, a view, permissions and
+settings, in one transaction. No existing row is changed except for linking the existing payment
+methods to the two new starting accounts ("Cash in hand" and "Bank account").
+
+### Phase A: bill preview after a sale
+* After every sale (Standard and Supermarket POS) a **bill preview** opens with the real bill, a
+  **layout switcher** (Classic, Compact, Modern, Elegant, Supermarket; arrow keys work), and Close,
+  Options (A5 or A4 invoice, download PDF), Print and Share. It can be
+  switched off in Settings > POS (`pos.bill_preview`).
+* The return-policy text on the bill now has its own heading.
+
+### Phase B: price levels and quotations
+* **Price levels**: Default, Family and Wholesale (add more). Set a price per product and level, or
+  fill a level in bulk ("8 % below the normal price, rounded to 0.05"). A customer can have a level;
+  their bills use it automatically. Picking another level on the POS needs the new permission
+  `pos.price_level`.
+* **Quotations** (`quotations.manage`): save the POS bill as a quotation (QUO-… numbers), print it
+  on A4 with your logo, accept or cancel it, and open it later on either POS to bill it at today's
+  prices (the POS tells you what changed). The bill keeps a link to the quotation.
+
+### Phase C: cash & bank
+* New **Cash & bank** section: cash, bank and wallet **accounts** with opening balances; each
+  payment method (per branch if needed) is linked to an account, so sales, payments, refunds,
+  supplier payments and expenses land in the right account automatically.
+* **Cash book** per account with running balance, filters and CSV.
+* **Move money** between accounts, **other income** by category, **owner capital and drawings**,
+  vouchers (VOU-…) that can be voided with a reason.
+* **Cheque register**: received and issued cheques with due dates; deposit, clear, bounce or cancel.
+  A customer's cheque lowers what they owe only when it clears.
+* **Fixed assets** with straight-line monthly depreciation, book value and disposal (gain or loss).
+* Bell alerts for cheques due within 3 days and cheques bounced in the last week.
+* New permissions `accounts.view`, `accounts.manage`, `cheques.manage`, `assets.manage`.
+
+### Phase D: financial statements
+* **Income statement** (the Profit and loss report, same address) now includes depreciation, other
+  income by category and gains or losses on assets sold.
+* **Daybook**: every money movement in time order with account, party, money in and out.
+* **Cash flow statement** (direct method): operating, investing and financing; transfers between your
+  own accounts are left out; start and end balances for the whole business.
+* **Balance sheet** for the whole business today: accounts, receivables, stock at cost, fixed assets
+  at book value, payables, customer advances, owner capital and drawings. Retained profit is the
+  balancing figure (OryxPOS has no record of your equity before you started using it).
+* All of them print and export to Excel and CSV.
+
+### Phase E: customer follow-ups, shipping labels, cash counts
+* **Customer follow-ups** (`customers.followup`): log a call or visit, or plan a follow-up with a date
+  and a person. **Customers > Follow-ups** lists overdue, today, next 7 days, mine and done, with
+  call and WhatsApp links. Mark done with what happened and plan the next one in the same step.
+  Due follow-ups show in the bell.
+* **Visit history** on the customer page: purchases, calls and visits together, newest first.
+* **Shipping labels** for a bill (sale page > Shipping label): from/to addresses, phone, bill number
+  and barcode, pieces and cash-on-delivery amount; 100 × 150 mm, 100 × 100 mm or A6. Any text on the
+  label can be corrected on screen before printing. Several bills: `/print/shipping?ids=1,2,3`.
+* **Cash count history** report: the notes and coins counted at every register closing, or totals
+  per note and coin. The closing screen now lists the notes and coins of your currency (QAR 500/200,
+  LKR 5000/2000/1000, SAR, AED, USD and more) instead of one fixed list, and the session page shows
+  the count.
+
+## 1.6.0 (2026-12-13): PDF invoices, multi-currency, WhatsApp API and SMS
+
+Upgrade a 1.5.0 (or older) database with `npm run db:migrate` after a backup, or on Windows
+double-click `upgrade-windows.cmd`. The upgrade only **adds** tables, columns, permissions and
+settings, in one transaction. Checked on the 1.5.0 package's full database dump (3,326 sales):
+every row of every existing table kept unchanged, schema identical to a fresh 1.6.0 install.
+
+### Phase 1: PDF invoices
+* Every sale's invoice is saved as a **PDF in the database** (`invoice_documents`), made in the
+  background right after the sale, so the till never waits. If the bill design or the sale changes,
+  a new version is saved; old versions are kept, each with its SHA-256 fingerprint.
+* The completion screen (both tills) and the sale page offer **Preview, Print, Download and
+  Share** (Share uses the phone's or tablet's share sheet where the browser supports it, otherwise
+  it downloads). Older sales get their PDF the first time someone opens it.
+
+### Phase 2: currencies
+* **Branch currency**: each branch sells in its own default bill currency (Supermarket POS too).
+* New permission **Change the bill currency on the POS** (`pos.change_currency`). Without it the
+  cashier sees the branch currency only. Existing roles that can sell keep the switch.
+* **Automatic exchange rates** (optional, off by default): Settings > Currencies > *Automatic
+  rates* fetches rates from ExchangeRate-API's free open service ("Rates By Exchange Rate API")
+  once a day, with a safety limit (a jump bigger than 15 % is reported, not applied), a run log
+  and *Update rates now*. Manual rates work as before. Every rate change is in the history with its source
+  (manual, automatic or main-currency change).
+* The rate is stored on every sale, payment and (new) **expense paid in another currency**.
+  Totals and reports add up amounts in the main currency only; different currencies are never added
+  together.
+
+### Phase 3: WhatsApp Business Platform (Cloud API)
+* Credentials (access token, app secret, verify token) are entered by the Super Admin in
+  **Settings > Communications**, stored **encrypted** (AES-256-GCM with `APP_SECRET`), never sent to
+  the browser (only "set, ends in …"), and every change is in the audit log.
+* **Test connection** reads the phone number and checks that the `digital_bill` template is approved.
+* Messages are sent **from the server, in the background** through a message queue: a failed or
+  slow message never cancels or delays a sale. Temporary errors are retried after 1, 5 and 15
+  minutes; a message is never sent twice (idempotency keys, safe retry).
+* **Delivery statuses** (Pending, Sent, Delivered, Read, Failed) come from Meta's webhook at
+  `/api/v1/webhooks/whatsapp`; every call's `X-Hub-Signature-256` is checked with the app secret.
+* **Consent**: the cashier ticks that the customer agreed (can be switched off); consents are saved.
+* Click-to-send (v1.5) still works without any set-up.
+
+### Phase 4: SMS
+* One SMS interface with two gateways: **Text.lk** (Sri Lanka, API v3) and **Ooredoo** (Qatar,
+  Ooredoo API Platform, TMF681 Communication Message v4 with OAuth2 client credentials).
+* **Routing by branch country** (new *Country* field on branches): LK → Text.lk, QA → Ooredoo, with
+  a Super Admin override that sends everything through one gateway. Numbers are stored in
+  international format (+974…, +94…); a number from another country is refused unless the check is
+  switched off.
+* Sender ID / sender name per gateway, editable templates (bill, payment, order, transaction) with
+  placeholders, at most 5 texts per sale per hour, logs and the same background queue and retries.
+* **Send SMS** on the completion screen and on the sale page, next to WhatsApp.
+
+### Phase 5: communication log and completion screen
+* **Sales > Communication log**: customer, mobile, invoice, channel, provider, branch, date and
+  time, status and failure reason; search, date, branch, channel, provider and status filters;
+  **CSV export**; **Retry** for failed messages (never creates a duplicate). Managers see their
+  branches only.
+* Completion screen: invoice number, total, currency and payment method, Preview, Print, Download,
+  Share, Send via WhatsApp, Send SMS and New sale, with the **live status** of each message.
+* The sale page has a *Messages* card with the full delivery history.
+* Top bar fits phone screens (no sideways scrolling).
+
+### New API
+* `GET /api/v1/sales/{id}/pdf` (`?inline=1`, `format=a4|a5`), `POST /api/v1/sales/{id}/sms`,
+  `GET /api/v1/messages` (`?format=csv`), `GET /api/v1/messages/{id}`,
+  `POST /api/v1/messages/{id}/retry`, `GET|POST /api/v1/currencies/rates`,
+  `GET|PUT /api/v1/settings/credentials`, `POST /api/v1/settings/whatsapp-check`,
+  `POST /api/v1/settings/sms-test`, `GET|POST /api/v1/webhooks/whatsapp` (Meta only, signed).
+
 ## 1.5.0 (2026-12-13): Digital bills on WhatsApp
 
 Upgrade a 1.4.0 (or older) database with `npm run db:migrate` after a backup, or on Windows

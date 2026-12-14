@@ -57,8 +57,81 @@ export const checkoutSchema = z.object({
   offline_created_at: optText(40),
   /** Bill currency. When set (and not the main currency) unit prices, discounts and the totals shown to the customer are in this currency. */
   currency_code: optText(3),
+  /** v1.7: price level of the bill (null = the customer's level, else the default prices). */
+  price_level_id: optId,
+  /** v1.7: the quotation this sale completes (marked converted). */
+  quotation_id: optId,
 });
 export type CheckoutInput = z.infer<typeof checkoutSchema>;
+
+/** v1.7: a quotation (price offer) from the till's cart or the back office. */
+export const quotationSchema = z.object({
+  customer_id: optId,
+  customer_name: optText(160),
+  customer_phone: optText(40),
+  price_level_id: optId,
+  valid_days: z.coerce.number().int().min(1).max(365).optional(),
+  valid_until: optText(10).refine((v) => v == null || /^\d{4}-\d{2}-\d{2}$/.test(v), "Use YYYY-MM-DD"),
+  note: optText(500),
+  lines: z
+    .array(z.object({ product_id: id, qty, discount_type: discountType, discount_value: money.optional().default(0) }))
+    .min(1, "Add at least one item")
+    .max(500),
+  cart_discount_type: discountType,
+  cart_discount_value: money.optional().default(0),
+});
+export type QuotationInput = z.infer<typeof quotationSchema>;
+
+// ---------------------------------------------------------------- v1.7 Phase C: cash & bank
+const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Choose a date");
+const amount = z.coerce.number().positive("Enter an amount").max(1e12);
+export const voucherSchema = z.object({
+  kind: z.enum(["other_income", "owner_capital", "owner_drawing", "adjustment"]),
+  account_id: id,
+  amount,
+  entry_date: day,
+  direction: z.union([z.enum(["in", "out"]), z.literal("").transform(() => null), z.null()]).optional(),
+  income_category_id: optId,
+  party_name: optText(160),
+  reference: optText(120),
+  note: optText(500),
+});
+export const moneyTransferSchema = z.object({ from_account_id: id, to_account_id: id, amount, entry_date: day, reference: optText(120), note: optText(500) });
+export const chequeSchema = z.object({
+  direction: z.enum(["received", "issued"]),
+  cheque_no: trimmed(40).min(1, "Enter the cheque number"),
+  bank_name: optText(120),
+  customer_id: optId,
+  supplier_id: optId,
+  party_name: optText(160),
+  amount,
+  issue_date: day,
+  due_date: day,
+  account_id: optId,
+  note: optText(500),
+});
+export const chequeActionSchema = z.object({
+  action: z.enum(["deposit", "clear", "bounce", "cancel"]),
+  date: optText(10),
+  account_id: optId,
+  reason: optText(300),
+});
+export const assetSchema = z.object({
+  name: trimmed(160).min(1, "Name is required"),
+  category: trimmed(80).min(1, "Choose a category"),
+  purchase_date: day,
+  cost: z.coerce.number().min(0).max(1e12),
+  salvage_value: z.coerce.number().min(0).max(1e12).optional().default(0),
+  useful_life_months: z.union([z.literal("").transform(() => null), z.null(), z.coerce.number().int().min(1, "At least 1 month").max(1200)]).optional(),
+  serial_no: optText(80),
+  note: optText(500),
+  paid_from_account_id: optId,
+});
+export const disposeAssetSchema = z.object({ disposed_on: day, amount: z.coerce.number().min(0).max(1e12), account_id: optId, note: optText(300) });
+export const methodAccountsSchema = z.object({
+  defaults: z.record(z.string().regex(/^\d+$/), z.union([id, z.null()])),
+  overrides: z.array(z.object({ branch_id: id, method_id: id, account_id: z.union([id, z.null()]) })).max(500).optional(),
+});
 
 export const returnSchema = z.object({
   idempotency_key: trimmed(80).min(8),
@@ -99,7 +172,22 @@ export const holdSchema = z.object({
   payload: z.record(z.string(), z.unknown()),
 });
 
-export const productSchema = z.object({
+/** v1.7: form fields `price_level_<id>` (price at a level; empty = the normal selling price) become `level_prices`. */
+const collectLevelPrices = (v: unknown) => {
+  if (!v || typeof v !== "object" || Array.isArray(v)) return v;
+  const o = { ...(v as Record<string, unknown>) };
+  const lp: Record<string, unknown> = { ...((o.level_prices as Record<string, unknown> | undefined) ?? {}) };
+  for (const k of Object.keys(o)) {
+    const mm = /^price_level_(\d+)$/.exec(k);
+    if (mm) { lp[mm[1]] = o[k]; delete o[k]; }
+  }
+  if (Object.keys(lp).length) o.level_prices = lp;
+  return o;
+};
+const levelPrice = z.union([z.literal(""), z.null(), z.coerce.number().min(0, "Cannot be negative").max(1e12)]).transform((v) => (v === "" || v === null ? null : v));
+
+export const productSchema = z.preprocess(collectLevelPrices, z.object({
+  level_prices: z.record(z.string().regex(/^\d+$/), levelPrice).optional(),
   name: trimmed(200).min(1, "Name is required"),
   sku: trimmed(60).optional().default(""),
   barcode: optText(64),
@@ -122,7 +210,7 @@ export const productSchema = z.object({
   has_variants: z.coerce.boolean().optional(),
   parent_id: optId,
   variant_label: optText(120),
-});
+}));
 export type ProductInput = z.infer<typeof productSchema>;
 
 export const adjustmentSchema = z.object({
@@ -214,6 +302,8 @@ export const expenseSchema = z.object({
   expense_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Invalid date"),
   reference: optText(120),
   note: optText(500),
+  /** v1.6: the currency the expense was paid in (empty = main currency); amounts are in that currency. */
+  currency_code: z.union([z.string().trim().length(3).transform((v) => v.toUpperCase()), z.literal(""), z.null()]).optional().transform((v) => v || null),
 });
 
 export const userSchema = z.object({
@@ -268,6 +358,7 @@ export const settingsSchemas = {
     scan_sound: z.coerce.boolean().default(true),
     require_approval_to_remove: z.coerce.boolean().default(false),
     show_product_images: z.coerce.boolean().default(false),
+    bill_preview: z.coerce.boolean().default(true),
   }),
   barcode: z.object({
     scale_enabled: z.coerce.boolean().default(false),
@@ -291,9 +382,32 @@ export const settingsSchemas = {
     api_phone_number_id: trimmed(40).regex(/^\d*$/, "Digits only (from WhatsApp Manager > API setup)").default(""),
     api_template: trimmed(100).regex(/^[a-z0-9_]*$/, "Template names use lower-case letters, digits and _").default("digital_bill"),
     api_language: trimmed(10).regex(/^[a-z]{2,3}(_[A-Z]{2})?$/, "e.g. en, en_US, ar").default("en"),
+    api_version: trimmed(8).regex(/^v\d{2}\.\d$/, "e.g. v26.0").default("v26.0"),
+    waba_id: trimmed(40).regex(/^\d*$/, "Digits only (from WhatsApp Manager)").default(""),
+    require_consent: z.coerce.boolean().default(true),
   }).superRefine((v, c) => {
     if (v.whatsapp_mode === "api" && !v.api_phone_number_id) c.addIssue({ code: "custom", path: ["api_phone_number_id"], message: "Needed for automatic sending" });
     if (v.whatsapp_mode === "api" && !v.api_template) c.addIssue({ code: "custom", path: ["api_template"], message: "Needed for automatic sending" });
+  }),
+  sms: z.object({
+    enabled: z.coerce.boolean().default(false),
+    routes: z.record(z.string().regex(/^[A-Z]{2}$/), z.enum(["textlk", "ooredoo"])).default({ LK: "textlk", QA: "ooredoo" }),
+    override_gateway: z.enum(["", "textlk", "ooredoo"]).default(""),
+    check_number_country: z.coerce.boolean().default(true),
+    textlk_sender_id: trimmed(11).refine((v) => v === "" || /^[A-Za-z0-9 ]{1,11}$/.test(v) || /^\+?\d{6,15}$/.test(v), "Up to 11 letters/digits, or a phone number").default(""),
+    ooredoo_sender_name: trimmed(11).refine((v) => v === "" || /^[A-Za-z0-9 ]{1,11}$/.test(v), "Up to 11 letters or digits").default(""),
+    ooredoo_country_code: trimmed(2).toUpperCase().regex(/^[A-Z]{2}$/, "e.g. QA").default("QA"),
+    max_attempts: z.coerce.number().int().min(1).max(5).default(3),
+    templates: z.object({
+      invoice: z.string().trim().min(1).max(480), payment: z.string().trim().min(1).max(480),
+      order: z.string().trim().min(1).max(480), transaction: z.string().trim().min(1).max(480),
+    }),
+  }),
+  exchange_rates: z.object({
+    auto_update: z.coerce.boolean().default(false),
+    provider: z.enum(["exchangerate-api-open"]).default("exchangerate-api-open"),
+    interval_hours: z.coerce.number().int().min(6, "At least 6 hours (the service updates once a day)").max(168).default(24),
+    max_change_percent: z.coerce.number().min(0).max(100).default(15),
   }),
   receipt: z.object({
     paper: z.enum(["58mm", "80mm"]),
@@ -345,3 +459,23 @@ export const settingsSchemas = {
     overrides: z.record(z.string().max(80), z.string().max(500)).default({}),
   }),
 } as const;
+
+/** v1.7: a logged customer contact (call, visit…) and/or a planned follow-up. */
+export const FOLLOWUP_KINDS = ["call", "visit", "whatsapp", "sms", "email", "meeting", "other"] as const;
+const optDay = z.union([z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Choose a date"), z.null(), z.literal("").transform(() => null)]).optional();
+export const followupSchema = z.object({
+  kind: z.enum(FOLLOWUP_KINDS).default("call"),
+  subject: z.string().trim().min(1, "Write what it is about").max(160),
+  note: optText(2000),
+  /** "log": it already happened (visit history); "plan": a follow-up to do on due_date. */
+  mode: z.enum(["log", "plan"]).default("plan"),
+  due_date: optDay,
+  assigned_to: optId,
+}).superRefine((v, c) => { if (v.mode === "plan" && !v.due_date) c.addIssue({ code: "custom", path: ["due_date"], message: "Choose when to follow up" }); });
+export type FollowupInput = z.infer<typeof followupSchema>;
+export const followupActionSchema = z.object({
+  action: z.enum(["done", "cancel", "reopen"]),
+  outcome: optText(2000),
+  next_date: optDay,
+  next_subject: optText(160),
+});

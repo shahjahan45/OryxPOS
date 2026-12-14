@@ -16,7 +16,7 @@ import { cn } from "@/lib/utils";
 
 export interface BranchRow {
   id: number; code: string; name: string; address: string; phone: string; email: string; is_active: boolean;
-  manager_name: string; tax_number: string; default_currency: string; receipt_header: string; receipt_footer: string;
+  manager_name: string; tax_number: string; default_currency: string; country: string; receipt_header: string; receipt_footer: string;
   staff: number; registers: number; open_registers: number; printers: number;
   today_sales: number; today_bills: number; month_sales: number; month_bills: number; month_expenses: number; low_stock: number;
 }
@@ -43,6 +43,7 @@ export function BranchesView({ branches, trend, activeBranchId, canManage, canSt
     { name: "email", label: "Email", type: "email" },
     { name: "tax_number", label: "Tax / VAT number", hint: "Printed on this branch's bills (empty = business number)." },
     { name: "address", label: "Address", type: "textarea" },
+    { name: "country", label: "Country", type: "select", emptyOption: "Same as local mobile numbers", options: [["QA", "Qatar"], ["LK", "Sri Lanka"], ["SA", "Saudi Arabia"], ["AE", "United Arab Emirates"], ["KW", "Kuwait"], ["BH", "Bahrain"], ["OM", "Oman"], ["IN", "India"]].map(([value, label]) => ({ value, label })) },
     { name: "default_currency", label: "Default bill currency", type: "select", emptyOption: "Main currency", options: currencies.map((c) => ({ value: c, label: c })) },
     { name: "receipt_header", label: "Bill header text", type: "textarea" },
     { name: "receipt_footer", label: "Bill footer text", type: "textarea" },

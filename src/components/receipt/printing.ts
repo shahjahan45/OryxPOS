@@ -175,23 +175,26 @@ export function withPrinter(design: ReceiptDesign, p: Pick<PrinterConfig, "paper
 }
 
 /** URL of the printable receipt, sized for the printer (paper, layout and number of copies). */
-export function receiptUrl(saleId: number, format: "thermal" | "a5" | "a4", printer: PrinterConfig | null, embed = true) {
+export function receiptUrl(saleId: number, format: "thermal" | "a5" | "a4", printer: PrinterConfig | null, embed = true, template?: string | null) {
   const q = new URLSearchParams({ format });
   if (embed) q.set("embed", "1");
   if (printer && format === "thermal" && isThermal(printer)) {
     q.set("paper", printer.paper);
     if (printer.template) q.set("template", printer.template);
   }
+  // v1.7: the layout chosen in the bill preview wins over the printer's own layout
+  if (template && format === "thermal") q.set("template", template);
   const copies = Math.min(5, Math.max(1, Number(printer?.copies ?? 1)));
   if (copies > 1) q.set("copies", String(copies));
   return `/print/sales/${saleId}?${q}`;
 }
 
 /** Prints a sale on the given printer (null = browser print dialog). A4/A5 printers always print the invoice layout. */
-export async function printSale(saleId: number, printer: PrinterConfig | null, format: "thermal" | "a5" | "a4" = "thermal") {
+export async function printSale(saleId: number, printer: PrinterConfig | null, format: "thermal" | "a5" | "a4" = "thermal", template?: string | null) {
   if (printer && !isThermal(printer) && format === "thermal") format = printer.paper === "a5" ? "a5" : "a4";
+  if (template && printer && format === "thermal") printer = { ...printer, template };
   if (!printer || printer.connection === "browser" || format !== "thermal") {
-    await browserPrint(receiptUrl(saleId, format, printer));
+    await browserPrint(receiptUrl(saleId, format, printer, true, template));
     await api("POST", `/api/v1/sales/${saleId}/prints`, { format }).catch(() => {});
     return;
   }

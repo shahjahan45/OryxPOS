@@ -28,7 +28,7 @@ export default async function PrintSale({ params, searchParams }: { params: Prom
   const page = format === "thermal" ? `${design.paper} auto` : format === "a5" ? "A5" : "A4";
   return (
     <div className={embed ? "bg-white" : "min-h-dvh bg-surface-2 py-6 print:bg-white print:p-0"}>
-      <style>{`@media print { @page { size: ${page}; margin: 0; } html, body { background: #fff !important; } }`}</style>
+      <style>{`@media print { @page { size: ${page}; margin: 0; } html, body { background: #fff !important; } }${embed ? " @media screen { html { scrollbar-gutter: auto; overflow: hidden; } }" : ""}`}</style>
       {!embed && <PrintTrigger saleId={id} format={format} auto={sp.auto === "1"} canPdf={format !== "thermal"} />}
       <div className={embed ? "" : "mx-auto w-fit shadow-pop print:shadow-none"}>
         {Array.from({ length: copies }, (_, i) => (

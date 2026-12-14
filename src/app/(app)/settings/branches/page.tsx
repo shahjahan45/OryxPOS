@@ -26,6 +26,7 @@ export default async function BranchSettingsPage() {
           { name: "code", label: "Code", required: true, hint: "Short code used in document numbers, e.g. AIR" }, { name: "name", label: "Name", required: true },
           { name: "phone", label: "Phone" }, { name: "email", label: "Email", type: "email" }, { name: "address", label: "Address", type: "textarea" },
           { name: "manager_name", label: "Branch manager" }, { name: "tax_number", label: "Tax / VAT number", hint: "Printed on bills of this branch instead of the business number." },
+          { name: "country", label: "Country", type: "select", emptyOption: "Same as local mobile numbers", options: [["QA", "Qatar"], ["LK", "Sri Lanka"], ["SA", "Saudi Arabia"], ["AE", "United Arab Emirates"], ["KW", "Kuwait"], ["BH", "Bahrain"], ["OM", "Oman"], ["IN", "India"]].map(([value, label]) => ({ value, label })), hint: "Chooses the SMS gateway for this branch (Settings > Communications)." },
           { name: "default_currency", label: "Default bill currency", type: "select", emptyOption: "Main currency", options: currencies.map((c) => ({ value: c.code as string, label: c.code as string })), hint: "The POS of this branch starts new bills in this currency." },
           { name: "receipt_header", label: "Bill header text", type: "textarea", hint: "Extra lines printed under the branch address." },
           { name: "receipt_footer", label: "Bill footer text", type: "textarea", hint: "Printed above the general footer." },

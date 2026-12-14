@@ -192,7 +192,7 @@ export function escposReceipt(d: ReceiptData, s: ReceiptDesign, o: EscposOptions
   }
   p.align("center");
   if (s.notes) p.wrap(s.notes);
-  if (s.return_policy) p.wrap(s.return_policy);
+  if (s.return_policy) p.bold(true).wrap(L("receipt.return_policy").toUpperCase()).bold(false).wrap(s.return_policy);
   if (d.branch.footer) p.wrap(d.branch.footer);
   if (s.footer_text) p.bold(true).wrap(s.footer_text).bold(false);
   if (s.social_text) p.wrap(s.social_text);

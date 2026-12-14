@@ -14,7 +14,7 @@ export async function branchOverview(ctx: Ctx) {
   const monthStart = today.slice(0, 8) + "01";
   // inactive branches are hidden from non-admin users' branch lists, so admins see them via allBranches
   const rows = await sql`
-    select b.id, b.code, b.name, b.address, b.phone, b.email, b.is_active, b.manager_name, b.tax_number, b.default_currency,
+    select b.id, b.code, b.name, b.address, b.phone, b.email, b.is_active, b.manager_name, b.tax_number, b.default_currency, b.country,
       b.receipt_header, b.receipt_footer,
       (select count(*)::int from user_branches ub join users u on u.id = ub.user_id where ub.branch_id = b.id and u.deleted_at is null and u.status = 'active') as staff,
       (select count(*)::int from registers r where r.branch_id = b.id and r.deleted_at is null and r.is_active) as registers,

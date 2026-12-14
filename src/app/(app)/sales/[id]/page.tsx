@@ -1,10 +1,14 @@
 import { notFound } from "next/navigation";
 import Link from "next/link";
-import { Printer, FileText, Ban } from "lucide-react";
+import { Printer, FileText, Ban, Package } from "lucide-react";
 import { EmailDocButton } from "@/components/shared/email-doc-button";
 import { WhatsappBillButton } from "@/components/shared/whatsapp-bill-button";
 import { getSettings } from "@/server/settings";
 import { displayMobile } from "@/lib/digital-bill";
+import { LinkButton } from "@/components/ui/button";
+import { saleMessages } from "@/server/services/messages";
+import { smsAvailability } from "@/server/services/sms-notifications";
+import { MessageBadge, EVENT_LABEL } from "@/components/shared/message-badge";
 import { pageCtx } from "@/server/request";
 import { can } from "@/server/auth";
 import { sql } from "@/server/db";
@@ -33,19 +37,23 @@ export default async function SaleDetail({ params, searchParams }: { params: Pro
   const dr = (await getSettings()).digital_receipt;
   const digitalBills = await sql`select d.id, d.method, d.phone, d.status, d.error, d.view_count, d.created_at, u.name as user_name
     from digital_receipts d left join users u on u.id = d.created_by where d.sale_id = ${id} order by d.id`;
+  const messages = await saleMessages(id);
+  const sms = await smsAvailability(Number(sale.branch_id));
   const completed = sale.status === "completed";
   const canReturn = completed && items.some((i) => Number(i.returned_qty) < Number(i.qty)) && (can(ctx.user, "sales.return") || can(ctx.user, "pos.sell"));
 
   return (
     <>
       <PageHeader title={`Invoice ${sale.invoice_no}`} crumbs={[{ label: "Sales", href: "/sales" }, { label: sale.invoice_no }]}
-        description={<span className="flex flex-wrap items-center gap-2"><StatusBadge status={completed ? sale.payment_status : "voided"} /><DT v={sale.created_at} /><span>· {sale.branch_name}{sale.register_name ? ` · ${sale.register_name}` : ""}</span>{sale.source !== "online" && <Badge tone="warning" icon={false}>{sale.source}</Badge>}</span>}
+        description={<span className="flex flex-wrap items-center gap-2"><StatusBadge status={completed ? sale.payment_status : "voided"} /><DT v={sale.created_at} /><span>· {sale.branch_name}{sale.register_name ? ` · ${sale.register_name}` : ""}</span>{sale.source !== "online" && <Badge tone="warning" icon={false}>{sale.source}</Badge>}{sale.price_level_name && <Badge tone="info" icon={false}>{sale.price_level_name} prices</Badge>}{sale.quotation_no && <Link href={`/sales/quotations/${sale.quotation_id}`} className="font-mono text-brand hover:underline">from {sale.quotation_no}</Link>}</span>}
         actions={<>
           <a href={`/print/sales/${id}?format=thermal`} target="_blank" rel="noopener"><Button variant="outline"><Printer className="h-4 w-4" />Receipt</Button></a>
           <a href={`/print/sales/${id}?format=a4`} target="_blank" rel="noopener"><Button variant="outline"><FileText className="h-4 w-4" />A4 invoice / PDF</Button></a>
+          <a href={`/print/shipping?ids=${id}`} target="_blank" rel="noopener" data-testid="sale-shipping-label"><Button variant="outline"><Package className="h-4 w-4" />Shipping label</Button></a>
           <EmailDocButton endpoint={`/api/v1/sales/${id}/email`} defaultTo={sale.is_walk_in ? "" : sale.customer_email ?? ""} />
           <WhatsappBillButton saleId={id} defaultPhone={sale.is_walk_in ? (digitalBills.at(-1)?.phone ? "+" + digitalBills.at(-1)!.phone : "") : sale.customer_phone ?? ""}
-            cfg={{ enabled: dr.enabled, ask_after_sale: dr.ask_after_sale, default_receipt: dr.default_receipt, country: dr.country, whatsapp_mode: dr.whatsapp_mode, whatsapp_open: dr.whatsapp_open }} />
+            cfg={{ enabled: dr.enabled, ask_after_sale: dr.ask_after_sale, default_receipt: dr.default_receipt, country: dr.country, whatsapp_mode: dr.whatsapp_mode, whatsapp_open: dr.whatsapp_open,
+              require_consent: dr.require_consent, sms: sms.enabled ? { enabled: true, ready: sms.ready, gateway: sms.gateway } : null }} />
           {completed && Number(sale.balance_due) > 0 && can(ctx.user, "sales.payment") && <SalePaymentForm saleId={id} due={Number(sale.balance_due)} methods={methods.filter((m) => m.type !== "credit").map((m) => ({ id: m.id, name: m.name }))} />}
           {canReturn && <ReturnForm saleId={id} open={sp.return === "1"} items={items.map((i) => ({ id: i.id, name: i.name, qty: Number(i.qty), returned: Number(i.returned_qty), line_total: Number(i.line_total) }))}
             methods={methods.map((m) => ({ id: m.id, name: m.name, type: m.type }))} due={Number(sale.balance_due)} needsApproval={!can(ctx.user, "sales.return")} walkIn={sale.is_walk_in} />}
@@ -136,19 +144,25 @@ export default async function SaleDetail({ params, searchParams }: { params: Pro
               {prints.map((p) => <li key={p.id} className="flex justify-between px-5 py-2.5"><span><DT v={p.created_at} /> · {p.user_name}</span><Badge tone={p.is_reprint ? "warning" : "neutral"} icon={false}>{p.is_reprint ? "Reprint" : "Original"} · {p.format}</Badge></li>)}
             </ul>
           </Card>
-          {digitalBills.length > 0 && (
+          {(messages.length > 0 || digitalBills.length > 0) && (
             <Card>
-              <CardHeader title="Digital bills" description={prints.length === 0 ? "Paperless: no paper receipt printed." : undefined} />
-              <ul className="divide-y divide-line text-sm">
-                {digitalBills.map((d) => (
-                  <li key={d.id} className="px-5 py-2.5">
+              <CardHeader title="Messages" description={prints.length === 0 ? "Paperless: no paper receipt printed. Delivery history of every message for this invoice." : "Delivery history of every message for this invoice."}
+                action={can(ctx.user, "comms.view") ? <LinkButton href={`/sales/messages?q=${encodeURIComponent(sale.invoice_no)}`} size="sm" variant="ghost">Log</LinkButton> : undefined} />
+              <ul className="divide-y divide-line text-sm" data-testid="sale-messages">
+                {messages.map((m) => (
+                  <li key={m.id} className="px-5 py-2.5">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="num">{displayMobile(d.phone)}</span>
-                      <Badge tone={d.status === "sent" ? "success" : d.status === "failed" ? "danger" : "neutral"} icon={false}>{d.status === "prepared" ? "WhatsApp opened" : d.status === "sent" ? "Sent" : "Failed"}</Badge>
+                      <span className="flex items-center gap-1.5"><span className="num">{displayMobile(m.phone)}</span><span className="text-xs text-muted">{m.channel === "sms" ? `SMS · ${m.provider === "textlk" ? "Text.lk" : "Ooredoo"}` : m.provider === "click" ? "WhatsApp (click)" : "WhatsApp"}</span></span>
+                      <MessageBadge status={m.status} />
                     </div>
-                    <p className="text-xs text-muted"><DT v={d.created_at} /> · {d.user_name}{d.view_count > 0 ? ` · opened ${d.view_count}×` : ""}</p>
-                    {d.error && <p className="text-xs text-danger">{d.error}</p>}
+                    <ol className="mt-1 space-y-0.5 border-l border-line pl-3 text-xs text-muted">
+                      {m.events.map((e, i) => <li key={i}><DT v={e.created_at} /> · <span className="text-ink">{EVENT_LABEL[e.status] ?? e.status}</span>{e.detail ? ` · ${e.detail}` : ""}</li>)}
+                    </ol>
+                    <p className="mt-0.5 text-xs text-muted">by {m.sent_by ?? "—"}</p>
                   </li>
+                ))}
+                {digitalBills.filter((d) => d.view_count > 0).map((d) => (
+                  <li key={`v${d.id}`} className="px-5 py-2 text-xs text-muted">Bill link sent to {displayMobile(d.phone)} opened {d.view_count}×</li>
                 ))}
               </ul>
             </Card>

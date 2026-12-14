@@ -1,3 +1,5 @@
+import { toMainCurrency } from "./currencies";
+import { saveLevelPrices } from "./price-levels";
 import { sql } from "../db";
 import { conflict, forbidden, notFound, unprocessable } from "../errors";
 import { assertBranchAccess, can, type Ctx } from "../auth";
@@ -65,6 +67,7 @@ export async function createProduct(ctx: Ctx, input: ProductInput) {
         ${trackBatches}, ${!!input.has_variants}, ${input.parent_id ?? null}, ${input.parent_id ? input.variant_label ?? null : null})
       returning id`;
     await tx`insert into price_history (product_id, new_cost, new_price, source, changed_by) values (${p.id}, ${input.cost_price}, ${input.selling_price}, 'manual', ${ctx.user.id})`;
+    await saveLevelPrices(tx, ctx, Number(p.id), input.level_prices);
     if (input.opening_stock && input.opening_stock > 0 && trackStock) {
       await moveStock(tx, { productId: p.id, branchId: ctx.branchId, qty: input.opening_stock, type: "opening", unitCost: input.cost_price,
         refType: "product", refId: p.id, userId: ctx.user.id, note: "Opening stock",
@@ -130,6 +133,7 @@ export async function updateProduct(ctx: Ctx, id: number, input: ProductInput, c
       await tx`insert into price_history (product_id, old_cost, new_cost, old_price, new_price, source, changed_by)
         values (${id}, ${before.cost_price}, ${cost}, ${before.selling_price}, ${input.selling_price}, 'manual', ${ctx.user.id})`;
     }
+    await saveLevelPrices(tx, ctx, id, input.level_prices);
     if (hasVariants && name !== before.name) {
       await tx`update products set name = ${name} || ' - ' || variant_label, updated_by = ${ctx.user.id} where parent_id = ${id} and variant_label is not null`;
     }
@@ -461,13 +465,19 @@ export async function createPurchaseReturn(ctx: Ctx, purchaseId: number, input: 
 /** Supplier payment on account, allocated to the oldest unpaid purchases. */
 export async function paySupplier(ctx: Ctx, supplierId: number, input: { method_id: number; amount: number; reference?: string | null; note?: string | null }) {
   if (!can(ctx.user, "purchases.payment")) throw forbidden();
+  return applySupplierPayment(ctx, supplierId, input);
+}
+
+/** The payment itself; v1.7: also used by the cheque register when an issued cheque clears (outer tx, "Cheque (cleared)"). */
+export async function applySupplierPayment(ctx: Ctx, supplierId: number, input: { method_id: number; amount: number; reference?: string | null; note?: string | null; paid_at?: string | null },
+  opts: { tx?: Tx; chequeRegister?: boolean } = {}) {
   const settings = await getSettings();
   const d = settings.currency.decimals;
-  return sql.begin(async (tx) => {
+  const run = async (tx: Tx) => {
     const [s] = await tx`select * from suppliers where id = ${supplierId} and deleted_at is null for update`;
     if (!s) throw notFound("Supplier not found.");
-    const [meth] = await tx`select type from payment_methods where id = ${input.method_id} and is_active`;
-    if (!meth || meth.type === "credit") throw unprocessable("Choose a valid payment method.");
+    const [meth] = await tx`select type, code from payment_methods where id = ${input.method_id} and (is_active or ${!!opts.chequeRegister})`;
+    if (!meth || meth.type === "credit" || (meth.code === "cheque_register") !== !!opts.chequeRegister) throw unprocessable("Choose a valid payment method.");
     let left = m(input.amount, d);
     const open = await tx`select * from purchases where supplier_id = ${supplierId} and balance_due > 0 and status = 'received' order by purchase_date, id for update`;
     for (const p of open) {
@@ -475,33 +485,38 @@ export async function paySupplier(ctx: Ctx, supplierId: number, input: { method_
       const due = m(p.balance_due, d);
       const pay = Math.min(due, left);
       left -= pay;
-      await tx`insert into purchase_payments (purchase_id, supplier_id, method_id, amount, reference, note, user_id)
-        values (${p.id}, ${supplierId}, ${input.method_id}, ${M(pay, d)}, ${input.reference ?? null}, ${input.note ?? null}, ${ctx.user.id})`;
+      await tx`insert into purchase_payments (purchase_id, supplier_id, method_id, amount, reference, note, user_id, paid_at)
+        values (${p.id}, ${supplierId}, ${input.method_id}, ${M(pay, d)}, ${input.reference ?? null}, ${input.note ?? null}, ${ctx.user.id}, ${input.paid_at ?? businessToday(settings)})`;
       const paid = m(p.paid_total, d) + pay;
       await tx`update purchases set paid_total = ${M(paid, d)}, balance_due = ${M(due - pay, d)},
         payment_status = ${paymentStatus(m(p.grand_total, d) - m(p.returned_total, d), paid)} where id = ${p.id}`;
     }
     if (left > 0) {
-      await tx`insert into purchase_payments (purchase_id, supplier_id, method_id, amount, reference, note, user_id)
-        values (null, ${supplierId}, ${input.method_id}, ${M(left, d)}, ${input.reference ?? null}, ${input.note ?? "On account"}, ${ctx.user.id})`;
+      await tx`insert into purchase_payments (purchase_id, supplier_id, method_id, amount, reference, note, user_id, paid_at)
+        values (null, ${supplierId}, ${input.method_id}, ${M(left, d)}, ${input.reference ?? null}, ${input.note ?? "On account"}, ${ctx.user.id}, ${input.paid_at ?? businessToday(settings)})`;
     }
     await tx`update suppliers set balance = balance - ${input.amount} where id = ${supplierId}`;
     await auditCtx(ctx, { action: "supplier.payment", entity: "supplier", entityId: supplierId, after: input }, tx);
     return { ok: true };
-  });
+  };
+  return opts.tx ? run(opts.tx) : sql.begin(run);
 }
 
 // ---------------------------------------------------------------- expenses
-export async function createExpense(ctx: Ctx, input: { category_id: number; method_id: number; amount: number; tax_amount: number; expense_date: string; reference?: string | null; note?: string | null }) {
+export async function createExpense(ctx: Ctx, input: { category_id: number; method_id: number; amount: number; tax_amount: number; expense_date: string; reference?: string | null; note?: string | null; currency_code?: string | null }) {
   if (!can(ctx.user, "expenses.manage")) throw forbidden();
   assertBranchAccess(ctx.user, ctx.branchId);
+  if (input.tax_amount > input.amount) throw unprocessable("The tax cannot be more than the amount.", [{ path: "tax_amount", message: "More than the amount" }]);
+  // v1.6: an expense paid in another currency is booked in the main currency at today's rate; the rate is kept
+  const amt = await toMainCurrency(input.currency_code, input.amount);
+  const tax = amt.rate ? Number((input.tax_amount * amt.rate).toFixed(4)) : input.tax_amount;
   return sql.begin(async (tx) => {
     const refNo = await nextDocNumber(tx, ctx.branchId, "expense");
-    const [e] = await tx`insert into expenses (ref_no, branch_id, category_id, method_id, amount, tax_amount, expense_date, reference, note, created_by)
-      values (${refNo}, ${ctx.branchId}, ${input.category_id}, ${input.method_id}, ${input.amount}, ${input.tax_amount}, ${input.expense_date},
-        ${input.reference ?? null}, ${input.note ?? null}, ${ctx.user.id}) returning id`;
-    await auditCtx(ctx, { action: "expense.create", entity: "expense", entityId: e.id, after: input }, tx);
-    return { id: e.id, ref_no: refNo };
+    const [e] = await tx`insert into expenses (ref_no, branch_id, category_id, method_id, amount, tax_amount, expense_date, reference, note, created_by, currency_code, fx_rate, foreign_amount, foreign_tax)
+      values (${refNo}, ${ctx.branchId}, ${input.category_id}, ${input.method_id}, ${amt.main}, ${tax}, ${input.expense_date},
+        ${input.reference ?? null}, ${input.note ?? null}, ${ctx.user.id}, ${amt.code}, ${amt.rate}, ${amt.code ? input.amount : null}, ${amt.code ? input.tax_amount : null}) returning id`;
+    await auditCtx(ctx, { action: "expense.create", entity: "expense", entityId: e.id, after: { ...input, booked_amount: amt.main, fx_rate: amt.rate } }, tx);
+    return { id: e.id, ref_no: refNo, amount: amt.main, currency_code: amt.code, fx_rate: amt.rate };
   });
 }
 

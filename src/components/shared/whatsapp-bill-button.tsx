@@ -10,12 +10,13 @@ import type { DigitalReceiptCfg } from "@/components/pos/types";
 export function WhatsappBillButton({ saleId, cfg, defaultPhone }: { saleId: number; cfg: DigitalReceiptCfg; defaultPhone?: string | null }) {
   const [open, setOpen] = React.useState(false);
   const router = useRouter();
-  if (!cfg.enabled) return null;
+  const sms = !!cfg.sms?.ready;
+  if (!cfg.enabled && !sms) return null;
   return (
     <Dialog open={open} onOpenChange={(o) => { setOpen(o); if (!o) router.refresh(); }}>
-      <Button variant="outline" onClick={() => setOpen(true)}><WhatsappIcon className="h-4 w-4 text-[#1faa55]" />WhatsApp</Button>
+      <Button variant="outline" onClick={() => setOpen(true)}><WhatsappIcon className="h-4 w-4 text-[#1faa55]" />{sms ? "Send bill" : "WhatsApp"}</Button>
       {open && (
-        <DialogContent title="Send the digital bill" description="To the customer's mobile number on WhatsApp." size="sm">
+        <DialogContent title="Send the digital bill" description={sms ? "To the customer's mobile number on WhatsApp or by SMS." : "To the customer's mobile number on WhatsApp."} size="sm">
           <DigitalBillPanel saleId={saleId} cfg={cfg} initialPhone={defaultPhone ?? ""} />
         </DialogContent>
       )}

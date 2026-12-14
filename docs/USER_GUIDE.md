@@ -93,6 +93,16 @@ set it as a register's till.
 
 ![Supermarket POS](screenshots/pos-market.png)
 
+## Bill preview after a sale (v1.7)
+
+When a sale is complete, the bill opens on screen as it will print. Use the arrows (or the arrow
+keys) to switch layout (Classic, Compact, Modern, Elegant, Supermarket), **Print**, **Share**, or
+**Options** for an A5/A4 invoice or the PDF. Enter (or Ctrl+P) prints. **Close**, or simply
+scanning the next item, starts the next customer. Turn it off in Settings > POS, or on one till
+under Options in the preview.
+
+![Bill preview](screenshots/v17-bill-preview-standard.png)
+
 ## Digital bills on WhatsApp (paperless)
 
 Customers can get their bill on WhatsApp instead of (or as well as) paper.
@@ -133,6 +143,43 @@ message includes a private link where the customer can view, print or download t
 in the shop (`http://localhost`) leave it empty.
 
 **Sales > Digital bills** lists every bill sent, with the number of paper receipts saved.
+
+## PDF invoices (v1.6)
+
+Every sale's invoice is saved as a PDF automatically, a moment after the sale. On the completion
+screen and on **Sales > the sale** you can:
+
+* **Preview**: open the PDF in a new tab (print it from there if you like).
+* **Print**: the receipt or A4/A5 invoice on this till's printer, as before.
+* **Download**: save `INV-….pdf`.
+* **Share**: on a phone or tablet, the share sheet opens (WhatsApp, email, files…). On a PC the
+  PDF is downloaded instead.
+
+If the bill design changes later, the next download makes a new version; older versions are kept.
+
+## WhatsApp and SMS from the completion screen (v1.6)
+
+After a sale the completion screen shows the invoice number, total, currency and payment method,
+and the box **Digital bill: WhatsApp or SMS**:
+
+1. Type the customer's mobile number (local numbers without the country code are fine).
+2. Tick **The customer agrees to get bills and notices on this number** (asked once per number;
+   it can be switched off in Settings > Communications).
+3. Press **WhatsApp** or **SMS**. Then press **New sale** straight away: the message goes out in the
+   background and never holds up the till.
+
+The status under the box updates by itself: *Queued*, *Sent*, *Delivered*, *Read* or *Failed*
+(with the reason). With click-to-send WhatsApp (no API set up) WhatsApp opens and you press Send
+there, as in v1.5. A bill can be sent again from **Sales > the sale**; its *Messages* card shows
+the history of every message.
+
+## Communication log (managers)
+
+**Sales > Communication log** lists every WhatsApp message and SMS: customer, mobile number,
+invoice, channel and provider, branch, date and time, status and the failure reason. Search by
+customer, number or invoice, filter by date, branch, channel, provider or status, and **Export CSV**.
+A failed message has a **Retry** button: it sends a new attempt once (pressing it again does not
+send a second message). Branch managers see their own branches.
 
 ## Cashier: selling on the POS
 
@@ -271,6 +318,58 @@ cash and the difference. A difference needs a note. The **Z report** then prints
 
 ![Reports](screenshots/reports.png)
 
+## Cash & bank (accountant, v1.7)
+
+* **Accounts**: your cash drawer/safe, bank accounts and wallets, each with an opening balance and
+  date. Under *Payment methods and accounts* choose which account each payment method pays into
+  (per branch if branches bank separately). Sales, customer payments, refunds, supplier payments
+  and expenses then appear in that account by themselves.
+* **Move money** records a bank deposit or withdrawal between two of your accounts.
+* **Cash book**: pick an account and dates; it shows the opening balance, each movement with a
+  running balance and the closing balance. Export to CSV.
+* **Cheques**: record a cheque from a customer or to a supplier with its date. When it clears, mark
+  it *Cleared* (the customer's or supplier's balance changes then). *Bounced* moves no money.
+* **Other income** (rent, commission, scrap…), **Owner capital** and **drawings**, and **Fixed
+  assets** (cost, life in months, scrap value; monthly depreciation is worked out for you; *Dispose*
+  when you sell one).
+
+![Cash & bank](screenshots/v17-cash-bank-accounts.png)
+
+## Financial statements (v1.7)
+
+In **Reports > Financial**: **Income statement** (sales, cost, expenses, depreciation, other income
+and net profit), **Daybook** (every money movement), **Cash flow statement** and **Balance sheet**
+(today, whole business). Print them or export to Excel/CSV.
+
+![Balance sheet](screenshots/v17-balance-sheet.png)
+
+## Price levels and quotations (v1.7)
+
+* **Settings > Price levels**: set Family or Wholesale prices per product, or fill a level in bulk
+  (for example 8 % below the normal price). Give a customer a level on their record; the POS uses
+  it when you pick that customer. Changing the level on the POS needs permission.
+* **Quotation** button on the POS saves the bill as a quotation. **Sales > Quotations** lists them;
+  print on A4, mark accepted, or *Bill on POS* to turn it into a sale at today's prices.
+
+## Customer follow-ups and visit history (v1.7)
+
+On a customer's page: **Log contact** records a call or visit that already happened; **Follow-up**
+plans one for a date and a person. **Customers > Follow-ups** shows what is overdue, due today and
+coming up, with call and WhatsApp links. *Done* asks what happened and can plan the next one. The
+customer's **Visit history** shows purchases, calls and visits together.
+
+![Customer follow-ups](screenshots/v17-customer-follow-ups.png)
+
+## Shipping labels and cash counts (v1.7)
+
+* On a sale, **Shipping label** prints a delivery label (100 × 150 mm, 100 × 100 mm or A6) with the
+  customer's address, the bill barcode and the cash-on-delivery amount. Click any text to correct
+  it before printing.
+* When closing a register, count by note and coin (your currency's notes are listed).
+  **Reports > Cash count history** shows every count, or totals per note and coin.
+
+![Shipping label](screenshots/v17-shipping-label.png)
+
 ## Salesperson
 
 Sell on the POS, manage customers, and see your own sales and performance. Sales can be
@@ -365,12 +464,64 @@ for itself; use *Browser print dialog* (or share it and use *Shared Windows prin
 USB printing, replace the driver with WinUSB using the free tool Zadig (Options > List all
 devices > choose the printer > WinUSB > Replace driver).
 
+## Communications: WhatsApp API and SMS (Super Admin)
+
+**Settings > Communications** (Super Admin only) holds everything for automatic messages.
+Credentials are stored encrypted and are never shown again after saving (only "ends in …").
+Every change is written to the audit log. The server needs `APP_SECRET` in `.env` (the Windows
+installer and `upgrade-windows.cmd` add one).
+
+### WhatsApp Business Platform (automatic sending)
+
+1. In Meta Business Suite / WhatsApp Manager add the shop's number and create a *Utility* template
+   named `digital_bill` with a **Document** header and the body *"Thank you for shopping at {{1}}.
+   Your bill {{2}} for {{3}} is attached."* Wait until it is approved.
+2. Create a permanent token (system user with `whatsapp_business_messaging`). Copy the **phone
+   number ID** and the **WhatsApp Business Account ID**, and the **App secret** (App settings > Basic).
+3. In OryxPOS, Settings > Communications: enter the access token, app secret and verify token
+   (*Generate* makes a random one). Under *How bills are sent* choose *Automatic: WhatsApp Business
+   Platform* and enter the phone number ID, WhatsApp Business Account ID, template name and
+   language. Press **Test connection**: it shows the number and whether the template is approved.
+4. **Delivery statuses**: in the Meta app (WhatsApp > Configuration > Webhook) enter the callback
+   URL `https://<your public address>/api/v1/webhooks/whatsapp` and the same verify token, and
+   subscribe to `messages`. This needs OryxPOS on a public **https** address. Without it, messages
+   still go out and show *Sent*, but not *Delivered* or *Read*.
+
+### SMS (Text.lk for Sri Lanka, Ooredoo for Qatar)
+
+1. Set each branch's **Country** (Settings > Branches): SMS for a Qatar branch go through Ooredoo,
+   for a Sri Lanka branch through Text.lk. The *Gateway* override (*Always Text.lk* or *Always
+   Ooredoo*) sends every SMS through one gateway.
+2. **Text.lk**: create an API token at app.text.lk (Developers) and an approved **sender ID**.
+   Enter both.
+3. **Ooredoo**: register an application on the Ooredoo API Platform with the SMS (communication
+   message) product; enter its client ID and client secret, and the sender name Ooredoo approved
+   for you.
+4. Edit the message **templates** if you like (`{store}`, `{invoice}`, `{total}`, `{date}`,
+   `{amount}`, `{link}`), switch on *Offer SMS*, save, and use **Send test SMS** with your own number.
+
+Failed messages are retried automatically (up to 3 attempts by default) when the error is
+temporary, for example no internet.
+
 ## Currencies (administrator)
 
 **Settings > Currencies** shows the main currency and every other currency with its rate
 ("1 LKR = 0.00333 USD" and "per 1 USD"). Switch on the currencies you accept, check the rates
 and keep them up to date. The quick converter helps to check a rate. The main currency can be
 changed only before the first sale; you can then convert product prices at the same time.
+
+**v1.6:**
+
+* **Branch currency.** Each branch sells in its *default bill currency* (Settings > Branches).
+  Cashiers can switch to another currency on the POS only with the permission *Change the bill
+  currency on the POS* (Settings > Roles). The rate used is saved on every sale and payment.
+* **Automatic rates** (optional): switch on *Update rates automatically* under Settings >
+  Currencies. OryxPOS then fetches the rates once a day while the POS is in use (needs internet). A change bigger than the
+  safety limit (15 %) is not applied: it is shown in *Rate updates* for you to check and set by hand.
+  *Update rates now* fetches at once. You can always type a rate yourself.
+* **Expenses in another currency**: choose the currency on the expense form; the amount is
+  converted to the main currency at the current rate and both amounts are kept.
+* Reports and totals are always in the main currency, so different currencies are never added up.
 
 ## Your profile
 

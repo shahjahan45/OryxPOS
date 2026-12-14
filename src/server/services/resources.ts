@@ -54,6 +54,64 @@ export const RESOURCES: Record<string, ResourceDef> = {
     view: ["products.view"], create: ["products.manage"], update: ["products.manage"], remove: ["products.manage"],
     schema: z.object({ name: z.string().trim().min(1, "Name is required").max(40), short_name: z.string().trim().min(1, "Required").max(12), allow_decimal: bool.default(false) }),
   },
+  // v1.7: price levels (Default = the selling price; Family, Wholesale… have their own price per product)
+  price_levels: {
+    table: "price_levels", label: "Price level", softDelete: false, orderBy: "sort_order, id",
+    view: ["settings.view", "products.view", "pos.sell"], create: ["settings.manage"], update: ["settings.manage"], remove: ["settings.manage"],
+    schema: z.object({ name: z.string().trim().min(1, "Name is required").max(60), sort_order: z.coerce.number().int().min(0).max(99).default(1), is_active: bool.default(true) }),
+    beforeCreate: async (tx, data) => {
+      const [{ n }] = await tx`select count(*)::int as n from price_levels`;
+      if (n >= 8) throw conflict("Up to 8 price levels are supported.");
+      const base = String(data.name).toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "").slice(0, 24) || "level";
+      const [dup] = await tx`select 1 from price_levels where code = ${base}`;
+      data.code = dup ? `${base}_${n + 1}` : base;
+    },
+    afterSave: async (tx, id) => {
+      const [l] = await tx`select is_default, is_active from price_levels where id = ${id}`;
+      if (l?.is_default && !l.is_active) throw conflict("The Default level is the normal selling price and is always on.");
+      const [{ n }] = await tx`select count(*)::int as n from price_levels where lower(name) = (select lower(name) from price_levels where id = ${id})`;
+      if (n > 1) throw conflict("A price level with this name already exists.");
+    },
+    beforeDelete: async (tx, id) => {
+      const [l] = await tx`select is_default from price_levels where id = ${id}`;
+      if (l?.is_default) throw conflict("The Default level cannot be deleted.");
+      const [{ n }] = await tx`select count(*)::int as n from sales where price_level_id = ${id}`;
+      if (n > 0) throw conflict("Sales were made at this level. Switch it off instead.");
+    },
+  },
+  money_accounts: {
+    table: "money_accounts", label: "Account", softDelete: false, orderBy: "is_active desc, name",
+    view: ["accounts.view"], create: ["accounts.manage"], update: ["accounts.manage"], remove: ["accounts.manage"],
+    schema: z.object({
+      name: z.string().trim().min(1, "Name is required").max(100),
+      type: z.enum(["cash", "bank", "wallet"]),
+      branch_id: optId,
+      bank_name: optText(120),
+      account_no: optText(60),
+      opening_balance: z.coerce.number().min(-1e12).max(1e12).default(0),
+      opening_date: z.union([z.literal("").transform(() => null), z.null(), z.string().regex(/^\d{4}-\d{2}-\d{2}$/)]).optional().transform((v) => v ?? null),
+      is_active: bool.default(true),
+      note: optText(500),
+    }),
+    afterSave: async (tx, id) => {
+      const [{ n }] = await tx`select count(*)::int as n from money_accounts where lower(name) = (select lower(name) from money_accounts where id = ${id})`;
+      if (n > 1) throw conflict("An account with this name already exists.");
+    },
+    beforeDelete: async (tx, id) => {
+      const [{ n }] = await tx`select (select count(*) from account_ledger where account_id = ${id}) + (select count(*) from account_entries where account_id = ${id})
+        + (select count(*) from payment_methods where account_id = ${id}) + (select count(*) from cheques where account_id = ${id}) as n`;
+      if (Number(n) > 0) throw conflict("This account has money movements or payment methods linked to it. Switch it off instead.");
+    },
+  },
+  income_categories: {
+    table: "income_categories", label: "Income type", softDelete: false, orderBy: "name",
+    view: ["accounts.view"], create: ["accounts.manage"], update: ["accounts.manage"], remove: ["accounts.manage"],
+    schema: z.object({ name: z.string().trim().min(1, "Name is required").max(100), is_active: bool.default(true) }),
+    beforeDelete: async (tx, id) => {
+      const [{ n }] = await tx`select count(*)::int as n from account_entries where income_category_id = ${id}`;
+      if (n > 0) throw conflict("Income was recorded with this type. Switch it off instead.");
+    },
+  },
   tax_rates: {
     table: "tax_rates", label: "Tax rate", softDelete: false, orderBy: "rate, name",
     view: ["settings.view", "products.view"], create: ["settings.manage"], update: ["settings.manage"], remove: ["settings.manage"],
@@ -79,6 +137,7 @@ export const RESOURCES: Record<string, ResourceDef> = {
       address: optText(500), phone: optText(40), email: optText(160), is_active: bool.default(true),
       tax_number: optText(60), manager_name: optText(120), receipt_header: optText(500), receipt_footer: optText(500),
       default_currency: z.union([z.string().trim().length(3).transform((v) => v.toUpperCase()), z.literal(""), z.null()]).optional().transform((v) => v || null),
+      country: z.union([z.string().trim().regex(/^[A-Za-z]{2}$/, "Choose a country").transform((v) => v.toUpperCase()), z.literal(""), z.null()]).optional().transform((v) => v || null),
     }),
     afterCreate: async (tx, row, _d, ctx) => {
       await tx`insert into registers (branch_id, name) values (${row.id}, 'Register 1')`;
@@ -176,6 +235,7 @@ export const RESOURCES: Record<string, ResourceDef> = {
       credit_limit: z.coerce.number().min(0).max(1e12).default(0),
       opening_balance: z.coerce.number().min(-1e12).max(1e12).default(0),
       notes: optText(2000), is_active: bool.default(true),
+      price_level_id: optId,
     }),
     beforeCreate: async (tx, data) => {
       data.code = await nextCode(tx, "customers", "C");

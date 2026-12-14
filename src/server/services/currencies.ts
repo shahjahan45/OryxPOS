@@ -1,7 +1,8 @@
 import { sql } from "../db";
 import { conflict, forbidden, notFound, unprocessable } from "../errors";
 import { can, type Ctx } from "../auth";
-import { auditCtx } from "../audit";
+import { audit, auditCtx } from "../audit";
+import { runInBackground } from "../background";
 import { getSettings } from "../settings";
 import type { z } from "zod";
 import type { currencySchema } from "@/lib/schemas";
@@ -53,7 +54,7 @@ export async function setMainCurrency(ctx: Ctx, code: string, convertPrices: boo
       values (${oldMain}, ${oldMain}, ${s.currency.symbol}, ${s.currency.decimals}, round(1 / ${k}::numeric, 8), false, ${s.currency.symbol_position}, ${ctx.user.id})
       on conflict (code) do update set rate = excluded.rate`;
     await tx`delete from currencies where code = ${code}`;
-    await tx`insert into currency_rate_history (code, rate, changed_by) select code, rate, ${ctx.user.id} from currencies`;
+    await tx`insert into currency_rate_history (code, rate, changed_by, source) select code, rate, ${ctx.user.id}, 'main_change' from currencies`;
     const value = { ...s.currency, code, symbol: target.symbol, decimals: Number(target.decimals), symbol_position: target.symbol_position };
     await tx`update settings set value = ${tx.json(value as never)}, updated_by = ${ctx.user.id}, updated_at = now() where key = 'currency'`;
     let converted = 0;
@@ -100,4 +101,111 @@ export async function deleteCurrency(ctx: Ctx, code: string) {
   if (!c) throw notFound("Currency not found.");
   await auditCtx(ctx, { action: "currency.delete", entity: "currency", entityId: code });
   return { ok: true };
+}
+
+// ---------------------------------------------------------------- v1.6: automatic exchange rates
+/**
+ * ExchangeRate-API "open access" endpoint (no key): GET https://open.er-api.com/v6/latest/{BASE}.
+ * Documented at https://www.exchangerate-api.com/docs/free . Rates refresh once a day; the service
+ * asks for attribution ("Rates By Exchange Rate API") wherever the rates are shown.
+ * FX_API_BASE overrides the address (tests use a stand-in).
+ */
+const FX_BASE = () => (process.env.FX_API_BASE || "https://open.er-api.com/v6").replace(/\/+$/, "");
+export const FX_ATTRIBUTION = { text: "Rates By Exchange Rate API", url: "https://www.exchangerate-api.com" };
+
+export interface FxRunResult {
+  id: number | null; status: "success" | "partial" | "failed" | "busy";
+  updated: { code: string; from: number; to: number }[]; skipped: { code: string; reason: string }[];
+  error: string | null; provider_time: string | null;
+}
+
+/** Fetches today's rates for the main currency and updates every currency the service offers. */
+export async function updateRatesFromService(ctx: Ctx | null): Promise<FxRunResult> {
+  if (ctx && !can(ctx.user, "settings.manage")) throw forbidden();
+  const s = await getSettings();
+  const main = s.currency.code.toUpperCase();
+  const maxPct = Number(s.exchange_rates.max_change_percent) || 0;
+  // one run at a time
+  const [run] = await sql<{ id: number }[]>`
+    insert into fx_update_runs (provider, base_code, status, started_by)
+    select ${s.exchange_rates.provider}, ${main}, 'running', ${ctx?.user.id ?? null}
+    where not exists (select 1 from fx_update_runs where status = 'running' and started_at > now() - interval '2 minutes')
+    returning id`;
+  if (!run) return { id: null, status: "busy", updated: [], skipped: [], error: "An update is already running.", provider_time: null };
+
+  const updated: FxRunResult["updated"] = [];
+  const skipped: FxRunResult["skipped"] = [];
+  let error: string | null = null;
+  let providerTime: string | null = null;
+  try {
+    const res = await fetch(`${FX_BASE()}/latest/${encodeURIComponent(main)}`, { signal: AbortSignal.timeout(15_000), headers: { Accept: "application/json" } });
+    if (res.status === 429) throw new Error("The rates service is busy (too many requests). It will be tried again later.");
+    const body = (await res.json().catch(() => null)) as { result?: string; "error-type"?: string; base_code?: string; rates?: Record<string, number>; time_last_update_unix?: number } | null;
+    if (!res.ok || !body || body.result !== "success") throw new Error(`The rates service answered: ${body?.["error-type"] ?? `HTTP ${res.status}`}`);
+    if (String(body.base_code).toUpperCase() !== main || !body.rates) throw new Error("The rates service returned rates for another currency.");
+    providerTime = body.time_last_update_unix ? new Date(body.time_last_update_unix * 1000).toISOString() : null;
+    const rows = await sql<{ code: string; rate: number }[]>`select code, rate from currencies order by code`;
+    for (const c of rows) {
+      const perMain = Number(body.rates[c.code]);
+      if (!Number.isFinite(perMain) || perMain <= 0) { skipped.push({ code: c.code, reason: "Not offered by the rates service" }); continue; }
+      const next = Number((1 / perMain).toFixed(8));
+      const cur = Number(c.rate);
+      if (next === cur) continue;
+      const pct = cur > 0 ? Math.abs(next - cur) / cur * 100 : 0;
+      if (maxPct > 0 && pct > maxPct) { skipped.push({ code: c.code, reason: `Changed ${pct.toFixed(1)}% (limit ${maxPct}%). Check it and set it by hand.` }); continue; }
+      await sql.begin(async (tx) => {
+        await tx`update currencies set rate = ${next}, updated_by = ${ctx?.user.id ?? null}, updated_at = now() where code = ${c.code}`;
+        await tx`insert into currency_rate_history (code, rate, changed_by, source) values (${c.code}, ${next}, ${ctx?.user.id ?? null}, 'auto')`;
+      });
+      updated.push({ code: c.code, from: cur, to: next });
+    }
+  } catch (e) {
+    error = e instanceof Error
+      ? e.name === "TimeoutError" ? "The rates service did not answer in time."
+        : e instanceof TypeError ? "Could not reach the rates service. Check that this computer is connected to the internet."
+          : e.message
+      : String(e);
+  }
+  const status: FxRunResult["status"] = error ? "failed" : skipped.some((x) => !x.reason.startsWith("Not offered")) ? "partial" : "success";
+  await sql`update fx_update_runs set status = ${status}, updated = ${sql.json(updated as never)}, skipped = ${sql.json(skipped as never)},
+    error = ${error}, provider_time = ${providerTime}, finished_at = now() where id = ${run.id}`;
+  const entry = { action: "currency.rates_update", entity: "currency", entityId: main, after: { status, updated, skipped, error } };
+  if (ctx) await auditCtx(ctx, entry); else await audit(null, entry);
+  return { id: run.id, status, updated, skipped, error, provider_time: providerTime };
+}
+
+/**
+ * Starts an automatic update in the background when it is switched on and due.
+ * Called from busy pages (POS, dashboard), so no scheduler is needed on the shop PC.
+ * After a failure it waits at least an hour before trying again.
+ */
+export async function maybeAutoUpdateRates() {
+  const s = await getSettings();
+  if (!s.exchange_rates.auto_update) return false;
+  const hours = Math.max(6, Number(s.exchange_rates.interval_hours) || 24);
+  const [last] = await sql<{ status: string; started_at: Date }[]>`select status, started_at from fx_update_runs order by started_at desc limit 1`;
+  if (last) {
+    const age = (Date.now() - new Date(last.started_at).getTime()) / 3_600_000;
+    if (last.status === "running" && age < 2 / 60) return false;
+    if (last.status === "failed" ? age < Math.min(1, hours) : age < hours) return false;
+  }
+  runInBackground("fx-rates", () => updateRatesFromService(null));
+  return true;
+}
+
+export async function fxRuns(limit = 10) {
+  return sql`select r.id, r.status, r.base_code, r.updated, r.skipped, r.error, r.provider_time, r.started_at, r.finished_at, u.name as user_name
+    from fx_update_runs r left join users u on u.id = r.started_by order by r.started_at desc limit ${limit}`;
+}
+
+/** Converts an amount in `code` to the main currency at today's rate. Returns the rate used. */
+export async function toMainCurrency(code: string | null | undefined, amount: number) {
+  const s = await getSettings();
+  const main = s.currency.code.toUpperCase();
+  if (!code || code.toUpperCase() === main) return { code: null, rate: null, main: amount };
+  const [c] = await sql<{ rate: number; is_active: boolean }[]>`select rate, is_active from currencies where code = ${code.toUpperCase()}`;
+  if (!c) throw unprocessable(`${code} is not set up on Settings > Currencies.`, [{ path: "currency_code", message: "Unknown currency" }]);
+  if (!c.is_active) throw unprocessable(`${code} is switched off on Settings > Currencies.`, [{ path: "currency_code", message: "Currency is not active" }]);
+  const rate = Number(c.rate);
+  return { code: code.toUpperCase(), rate, main: Number((amount * rate).toFixed(s.currency.decimals)) };
 }

@@ -21,6 +21,8 @@ export const EN = {
   "receipt.item": "Item",
   "receipt.qty": "Qty",
   "receipt.code": "Code",
+  "receipt.currency": "Currency",
+  "receipt.return_policy": "Exchange & return policy",
   "receipt.lines_count": "Lines",
   "receipt.paid_total": "Total paid",
   "receipt.thank_you": "Thank you, please come again!",

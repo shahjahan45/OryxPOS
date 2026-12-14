@@ -25,6 +25,7 @@ export default async function PosSettingsPage() {
           { name: "require_approval_to_remove", label: "Removing a scanned item or cancelling a bill needs a manager (users without “Remove items / cancel bills” permission)", type: "checkbox", hint: "Every removal is written to the audit log either way." },
           { name: "scan_sound", label: "Beep on every scan (low tone for unknown barcodes)", type: "checkbox" },
           { name: "show_product_images", label: "Show product pictures in the supermarket product search", type: "checkbox" },
+          { name: "bill_preview", label: "Show the bill preview after every sale (receipt styles, Print, Share)", type: "checkbox", hint: "Each till can switch it off under Options in the preview." },
         ]} />
       <SettingsForm group="barcode" title="Barcodes and scale labels" description="Scanners that type the code and press Enter work without setup. Weighing scales print EAN-13 labels: prefix + item code + weight or price + check digit." canEdit={edit} initial={s.barcode as never}
         fields={[

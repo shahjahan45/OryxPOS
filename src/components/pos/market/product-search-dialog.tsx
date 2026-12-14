@@ -14,8 +14,10 @@ interface Page { rows: CatProduct[]; total: number; page: number; pages: number;
  * Manual product search for the supermarket till. Searches on the server (name, SKU, barcode),
  * 20 results per page, debounced while typing. Keyboard: ↑ ↓ choose, Enter add, PgUp/PgDn page, Esc close.
  */
-export function ProductSearchDialog({ open, onOpenChange, initial, onPick, currency, categories, showImages }: {
+export function ProductSearchDialog({ open, onOpenChange, initial, onPick, currency, categories, showImages, toDisplay = (v) => v }: {
   open: boolean; onOpenChange: (o: boolean) => void; initial: string; onPick: (p: CatProduct) => void; currency: CurrencyFmt;
+  /** v1.6: converts a main-currency price into the till's currency. */
+  toDisplay?: (v: number) => number;
   categories: { id: number; name: string; parent_id: number | null }[]; showImages?: boolean;
 }) {
   const [q, setQ] = React.useState("");
@@ -109,7 +111,7 @@ export function ProductSearchDialog({ open, onOpenChange, initial, onPick, curre
                           <span className={cn("num w-24 shrink-0 text-right text-xs", out ? "font-semibold text-danger" : "text-muted")}>
                             {p.track_stock ? (out ? "Out of stock" : `${formatQty(p.stock)} ${p.unit}`) : "—"}
                           </span>
-                          <span className="num w-24 shrink-0 text-right text-[15px] font-bold">{formatMoney(p.price, currency)}</span>
+                          <span className="num w-24 shrink-0 text-right text-[15px] font-bold">{formatMoney(toDisplay(Number(p.price)), currency)}</span>
                         </button>
                       </li>
                     );

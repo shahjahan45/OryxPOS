@@ -1,7 +1,9 @@
 import { sql, type Tx } from "../db";
+import { levelPricesFor, resolveSaleLevel } from "./price-levels";
 import { AppError, conflict, forbidden, notFound, unprocessable } from "../errors";
 import { can, assertBranchAccess, verifyOverride, type Ctx } from "../auth";
 import { auditCtx } from "../audit";
+import { runInBackground } from "../background";
 import { getSettings } from "../settings";
 import { nextDocNumber } from "../sequences";
 import { moveStock, saveAllocations, takeFromAllocations } from "../stock";
@@ -36,7 +38,7 @@ export async function checkout(ctx: Ctx, input: CheckoutInput) {
   } else if (!can(ctx.user, "pos.sell")) throw forbidden();
 
   try {
-    return await sql.begin(async (tx) => {
+    const result = await sql.begin(async (tx) => {
       // register session (required for POS sales)
       let sessionId: number | null = null;
       let registerId: number | null = input.register_id ?? null;
@@ -59,9 +61,12 @@ export async function checkout(ctx: Ctx, input: CheckoutInput) {
         const [w] = await tx<{ id: number }[]>`select id from customers where is_walk_in order by id limit 1`;
         customerId = w.id;
       }
-      const [customer] = await tx<{ id: number; is_walk_in: boolean; credit_limit: number; balance: number; name: string }[]>`
-        select id, is_walk_in, credit_limit, balance, name from customers where id = ${customerId} and deleted_at is null for update`;
+      const [customer] = await tx<{ id: number; is_walk_in: boolean; credit_limit: number; balance: number; name: string; price_level_id: number | null }[]>`
+        select id, is_walk_in, credit_limit, balance, name, price_level_id from customers where id = ${customerId} and deleted_at is null for update`;
       if (!customer) throw unprocessable("Customer not found.");
+      // v1.7: price level (Family, Wholesale…): the customer's own, or one chosen on the till with pos.price_level
+      const { level, isDefault: defaultLevel } = await resolveSaleLevel(tx, ctx, input.price_level_id, customer.price_level_id ? Number(customer.price_level_id) : null, input.source === "offline");
+      const levelPrices = level && !defaultLevel ? await levelPricesFor(input.lines.map((l) => l.product_id), tx) : new Map<number, Record<string, number>>();
 
       // products
       const ids = [...new Set(input.lines.map((l) => l.product_id))];
@@ -84,6 +89,13 @@ export async function checkout(ctx: Ctx, input: CheckoutInput) {
         if (!c) throw unprocessable(`Currency ${billCode} is not active. Choose another bill currency.`);
         bill = { code: c.code, rate: Number(c.rate), decimals: Number(c.decimals) };
       }
+      // v1.6: tills sell in the branch currency; another currency needs pos.change_currency
+      if (input.source === "online" && !can(ctx.user, "pos.change_currency")) {
+        const [bc] = await tx<{ code: string | null }[]>`
+          select c.code from branches b left join currencies c on c.code = b.default_currency and c.is_active where b.id = ${branchId}`;
+        const branchCode = bc?.code && bc.code !== mainCode ? bc.code : null;
+        if (billCode !== branchCode) throw forbidden(`Bills at this branch are in ${branchCode ?? mainCode}. You are not allowed to bill in another currency.`);
+      }
       const toMain = (v: number) => (bill ? v * bill.rate : v);
       const toBill = (v: number) => (bill ? Number((v / bill.rate).toFixed(bill.decimals)) : v);
 
@@ -91,7 +103,7 @@ export async function checkout(ctx: Ctx, input: CheckoutInput) {
       let needsApproval: string | null = null;
       const lines = input.lines.map((l) => {
         const p = byId.get(l.product_id)!;
-        let price = Number(p.selling_price);
+        let price = Number(levelPrices.get(l.product_id)?.[String(level?.id)] ?? p.selling_price);
         let billPrice = toBill(price);
         if (l.unit_price !== undefined && m(l.unit_price, bill ? bill.decimals : d) !== m(billPrice, bill ? bill.decimals : d)) {
           billPrice = Number(l.unit_price);
@@ -195,6 +207,18 @@ export async function checkout(ctx: Ctx, input: CheckoutInput) {
         : bill ? Number((minorMain / 10 ** d / bill.rate).toFixed(bd)) : 0;
 
       // insert sale
+      // v1.7: completing a quotation (it can become a sale once)
+      let quotationId: number | null = null;
+      if (input.quotation_id) {
+        const [q] = await tx`select id, status, branch_id from quotations where id = ${input.quotation_id} for update`;
+        const usable = q && Number(q.branch_id) === branchId && q.status !== "converted" && q.status !== "cancelled";
+        // an offline sale already happened at the till: it is kept, only the link to the quotation is dropped
+        if (!usable && input.source === "online") {
+          if (!q || Number(q.branch_id) !== branchId) throw unprocessable("Quotation not found at this branch.");
+          throw conflict(`This quotation is already ${q.status === "converted" ? "a sale" : "cancelled"}.`);
+        }
+        quotationId = usable ? Number(q.id) : null;
+      }
       const invoiceNo = await nextDocNumber(tx, branchId, "sale");
       let costTotal = 0;
       lines.forEach((l) => (costTotal += Math.round(Number(l.qty) * m(l.p.cost_price, d))));
@@ -205,7 +229,7 @@ export async function checkout(ctx: Ctx, input: CheckoutInput) {
           subtotal, discount_total, cart_discount_type, cart_discount_value, discount_reason, discount_approved_by, tax_total, rounding,
           grand_total, paid_total, change_total, balance_due, cost_total, payment_status, due_date, note, source, client_uuid,
           idempotency_key, offline_receipt_no, synced_at, created_at, currency_code, fx_rate, doc_subtotal, doc_discount_total, doc_tax_total,
-          doc_rounding, doc_grand_total, doc_paid_total, doc_change_total, doc_balance_due)
+          doc_rounding, doc_grand_total, doc_paid_total, doc_change_total, doc_balance_due, price_level_id, quotation_id)
         values (${invoiceNo}, ${branchId}, ${registerId}, ${sessionId}, ${customer.id}, ${ctx.user.id}, ${input.salesperson_id ?? null},
           ${settings.tax.prices_include_tax}, ${M(calc.subtotal, d)}, ${M(calc.discountTotal, d)}, ${input.cart_discount_type ?? null},
           ${input.cart_discount_value ?? 0}, ${input.discount_reason ?? null}, ${approvedBy}, ${M(calc.taxTotal, d)}, ${M(calc.rounding, d)},
@@ -214,8 +238,10 @@ export async function checkout(ctx: Ctx, input: CheckoutInput) {
           ${input.offline_receipt_no ?? null}, ${input.source === "offline" ? new Date() : null}, ${createdAt},
           ${bill?.code ?? null}, ${bill?.rate ?? null}, ${billCalc ? M(billCalc.subtotal, bd) : null}, ${billCalc ? M(billCalc.discountTotal, bd) : null},
           ${billCalc ? M(billCalc.taxTotal, bd) : null}, ${billCalc ? M(billCalc.rounding, bd) : null}, ${billCalc ? M(billCalc.grandTotal, bd) : null},
-          ${billCalc ? docOf(settle.paid) : null}, ${billCalc ? docOf(settle.change) : null}, ${billCalc ? docOf(balance) : null})
+          ${billCalc ? docOf(settle.paid) : null}, ${billCalc ? docOf(settle.change) : null}, ${billCalc ? docOf(balance) : null},
+          ${level && !defaultLevel ? level.id : null}, ${quotationId})
         returning id`;
+      if (quotationId) await tx`update quotations set status = 'converted', converted_sale_id = ${sale.id}, updated_at = now() where id = ${quotationId}`;
 
       for (let i = 0; i < lines.length; i++) {
         const l = lines[i];
@@ -267,6 +293,12 @@ export async function checkout(ctx: Ctx, input: CheckoutInput) {
         currency_code: bill?.code ?? null, doc_grand_total: billCalc ? M(billCalc.grandTotal, bd) : null, doc_change: billCalc ? docOf(settle.change) : null,
       };
     });
+    // the PDF invoice is made after the sale is saved; it never delays or fails the sale
+    runInBackground("invoice-pdf", async () => {
+      const { ensureInvoicePdf } = await import("./invoice-documents");
+      await ensureInvoicePdf(null, result.id, "a4", "sale");
+    });
+    return result;
   } catch (e) {
     // a concurrent retry with the same idempotency key
     const pg = e as { code?: string; constraint_name?: string };
@@ -293,7 +325,8 @@ export async function getSale(ctx: Ctx | null, id: number) {
   const [sale] = await sql`
     select s.*, c.name as customer_name, c.phone as customer_phone, c.address as customer_address, c.tax_id as customer_tax_id,
       c.is_walk_in, c.email as customer_email, u.name as cashier_name, sp.name as salesperson_name, b.name as branch_name,
-      b.address as branch_address, b.phone as branch_phone, r.name as register_name, vu.name as voided_by_name, au.name as approved_by_name
+      b.address as branch_address, b.phone as branch_phone, r.name as register_name, vu.name as voided_by_name, au.name as approved_by_name,
+      (select quote_no from quotations q where q.id = s.quotation_id) as quotation_no, (select name from price_levels l where l.id = s.price_level_id) as price_level_name
     from sales s join customers c on c.id = s.customer_id join users u on u.id = s.cashier_id
     left join users sp on sp.id = s.salesperson_id join branches b on b.id = s.branch_id
     left join registers r on r.id = s.register_id left join users vu on vu.id = s.voided_by
@@ -496,16 +529,25 @@ export async function createReturn(ctx: Ctx, saleId: number, input: ReturnInput)
 /** Customer payment on account, allocated to the oldest unpaid invoices first. */
 export async function receiveCustomerPayment(ctx: Ctx, customerId: number, input: { method_id: number; amount: number; reference?: string | null; note?: string | null }) {
   if (!can(ctx.user, "customers.payment")) throw forbidden();
+  return applyCustomerPayment(ctx, customerId, input);
+}
+
+/**
+ * The payment itself. v1.7: the cheque register calls it inside its own transaction when a cheque clears (outer tx,
+ * the internal "Cheque (cleared)" method, no till session: a cheque never goes into the cash drawer).
+ */
+export async function applyCustomerPayment(ctx: Ctx, customerId: number, input: { method_id: number; amount: number; reference?: string | null; note?: string | null },
+  opts: { tx?: Tx; chequeRegister?: boolean } = {}) {
   const settings = await getSettings();
   const d = settings.currency.decimals;
-  return sql.begin(async (tx) => {
+  const run = async (tx: Tx) => {
     const [c] = await tx`select * from customers where id = ${customerId} and deleted_at is null for update`;
     if (!c) throw notFound("Customer not found.");
     if (c.is_walk_in) throw unprocessable("Walk-in customer has no account.");
-    const [meth] = await tx`select type from payment_methods where id = ${input.method_id} and is_active`;
-    if (!meth || meth.type === "credit") throw unprocessable("Choose a valid payment method.");
+    const [meth] = await tx`select type, code from payment_methods where id = ${input.method_id} and (is_active or ${!!opts.chequeRegister})`;
+    if (!meth || meth.type === "credit" || (meth.code === "cheque_register") !== !!opts.chequeRegister) throw unprocessable("Choose a valid payment method.");
     let left = m(input.amount, d);
-    const [sess] = await tx`select id from register_sessions where user_id = ${ctx.user.id} and branch_id = ${ctx.branchId} and status = 'open' order by id desc limit 1`;
+    const [sess] = opts.chequeRegister ? [] : await tx`select id from register_sessions where user_id = ${ctx.user.id} and branch_id = ${ctx.branchId} and status = 'open' order by id desc limit 1`;
     const open = await tx`select id, balance_due, paid_total, grand_total, returned_total, payment_status from sales
       where customer_id = ${customerId} and status = 'completed' and balance_due > 0 order by created_at, id for update`;
     for (const s of open) {
@@ -530,5 +572,6 @@ export async function receiveCustomerPayment(ctx: Ctx, customerId: number, input
     await auditCtx(ctx, { action: "customer.payment", entity: "customer", entityId: customerId, after: { amount: input.amount, method_id: input.method_id } }, tx);
     const [after] = await tx`select balance from customers where id = ${customerId}`;
     return { balance: after.balance };
-  });
+  };
+  return opts.tx ? run(opts.tx) : sql.begin(run);
 }

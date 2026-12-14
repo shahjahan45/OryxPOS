@@ -61,7 +61,7 @@ export function otpauthUrl(secret: string, account: string, issuer: string) {
 function key() {
   const s = process.env.APP_SECRET;
   if (!s || s.length < 16) {
-    if (process.env.NODE_ENV === "production") throw new AppError(503, "APP_SECRET_MISSING", "Two-factor sign-in needs APP_SECRET (at least 16 characters) in the server's .env file.");
+    if (process.env.NODE_ENV === "production") throw new AppError(503, "APP_SECRET_MISSING", "Encrypted settings (two-factor sign-in, WhatsApp and SMS credentials) need APP_SECRET (at least 16 characters) in the server's .env file. Add it and restart OryxPOS.");
     return crypto.createHash("sha256").update("pos-development-only-secret").digest();
   }
   return crypto.createHash("sha256").update(s).digest();

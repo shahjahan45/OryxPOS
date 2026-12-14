@@ -21,6 +21,8 @@ export interface PosSettings {
   require_approval_to_remove: boolean;
   /** v1.4: show product pictures in the supermarket search results. */
   show_product_images: boolean;
+  /** v1.7: show the bill preview (receipt styles, Print, Share) after every sale; each till can change it. */
+  bill_preview: boolean;
 }
 /** v1.4: barcodes printed by weighing scales (EAN-13 starting with 2): prefix + item code + weight or price + check digit. */
 export interface BarcodeSettings {
@@ -48,6 +50,33 @@ export interface DigitalReceiptSettings {
   save_phone: boolean;
   message: string;
   api_phone_number_id: string; api_template: string; api_language: string;
+  /** v1.6: Graph API version (e.g. v26.0), WhatsApp Business Account id (for the template check). */
+  api_version: string; waba_id: string;
+  /** v1.6: ask the cashier to confirm the customer agreed before the first message to a number. */
+  require_consent: boolean;
+}
+/** v1.6: automatic exchange rates (ExchangeRate-API open access, no key). Manual rates always work. */
+export interface ExchangeRateSettings {
+  auto_update: boolean;
+  provider: "exchangerate-api-open";
+  /** Hours between automatic updates (the service itself updates once a day). */
+  interval_hours: number;
+  /** A new rate that moves more than this from the current one is not applied, only reported. 0 = no limit. */
+  max_change_percent: number;
+}
+/** v1.6: text messages (SMS) through Text.lk (Sri Lanka) and Ooredoo (Qatar). Credentials are kept encrypted, not here. */
+export type SmsGateway = "textlk" | "ooredoo";
+export interface SmsSettings {
+  enabled: boolean;
+  /** Branch country -> gateway. */
+  routes: Record<string, SmsGateway>;
+  /** Super Admin override: every SMS through this gateway ("" = route by country). */
+  override_gateway: "" | SmsGateway;
+  /** Refuse numbers from another country than the gateway's (avoids costly international SMS). */
+  check_number_country: boolean;
+  textlk_sender_id: string; ooredoo_sender_name: string; ooredoo_country_code: string;
+  max_attempts: number;
+  templates: { invoice: string; payment: string; order: string; transaction: string };
 }
 export type ReceiptSettings = ReceiptDesign;
 export interface InventorySettings { valuation_method: "weighted_average"; near_expiry_days: number }
@@ -58,7 +87,7 @@ export interface LocaleSettings { language: string; direction: "ltr" | "rtl"; ov
 
 export interface AllSettings {
   business: BusinessSettings; currency: CurrencySettings; tax: TaxSettings; pos: PosSettings;
-  receipt: ReceiptSettings; inventory: InventorySettings; barcode: BarcodeSettings; digital_receipt: DigitalReceiptSettings;
+  receipt: ReceiptSettings; inventory: InventorySettings; barcode: BarcodeSettings; digital_receipt: DigitalReceiptSettings; exchange_rates: ExchangeRateSettings; sms: SmsSettings;
   commission: CommissionSettings; security: SecuritySettings; email: EmailSettings; locale: LocaleSettings;
 }
 
@@ -67,7 +96,7 @@ export const SETTING_DEFAULTS: AllSettings = {
   currency: { code: "USD", symbol: "$", decimals: 2, symbol_position: "before", thousand_separator: ",", decimal_separator: "." },
   tax: { prices_include_tax: false, tax_label: "Tax" },
   pos: { allow_negative_stock: false, default_discount_limit_pct: 10, cash_rounding: 0, require_customer_for_credit: true, session_idle_minutes: 480, allow_pin_login: true,
-    default_mode: "standard", scan_sound: true, require_approval_to_remove: false, show_product_images: false },
+    default_mode: "standard", scan_sound: true, require_approval_to_remove: false, show_product_images: false, bill_preview: true },
   receipt: { ...DESIGN_DEFAULTS },
   inventory: { valuation_method: "weighted_average", near_expiry_days: 30 },
   barcode: { scale_enabled: false, scale_prefixes: "20,21,22,23,24,25,26,27,28,29", scale_item_digits: 5, scale_value: "weight", scale_decimals: 3 },
@@ -76,7 +105,19 @@ export const SETTING_DEFAULTS: AllSettings = {
     include_items: true, link_days: 90, public_url: "", save_phone: true,
     message: "Thank you for shopping at {store}!\nBill {invoice} · {date}\n\n{items}\n\n*Total {total}*\n{payments}\n{link}\nYour digital bill saves paper. Thank you for going green!",
     api_phone_number_id: "", api_template: "digital_bill", api_language: "en",
+    api_version: "v26.0", waba_id: "", require_consent: true,
   },
+  sms: {
+    enabled: false, routes: { LK: "textlk", QA: "ooredoo" }, override_gateway: "", check_number_country: true,
+    textlk_sender_id: "", ooredoo_sender_name: "", ooredoo_country_code: "QA", max_attempts: 3,
+    templates: {
+      invoice: "Thank you for shopping at {store}. Bill {invoice}: {total}. {link}",
+      payment: "{store}: payment of {amount} received for {invoice}. Thank you.",
+      order: "{store}: your order {invoice} is confirmed. Total {total}.",
+      transaction: "{store}: {invoice} on {date}, total {total}.",
+    },
+  },
+  exchange_rates: { auto_update: false, provider: "exchangerate-api-open", interval_hours: 24, max_change_percent: 15 },
   commission: { enabled: false, default_pct: 0, basis: "net_sales" },
   security: { require_2fa_for_admins: false },
   email: { from_name: "", from_email: "", send_receipts: true },

@@ -6,11 +6,14 @@ import { auditCtx } from "../audit";
 import { getSettings, type DigitalReceiptSettings } from "../settings";
 import { getSale } from "./sales";
 import { getReceiptData, sampleReceiptData } from "./receipts";
-import { fileFromUrl } from "./files";
+import { invoiceFileName } from "./invoice-documents";
+import { enqueueMessage, hasConsent, processMessage, recordConsent } from "./messages";
+import { whatsappReady } from "../messaging/whatsapp-cloud";
+import { numberCountry } from "../messaging/sms";
 import { invoicePdf } from "../pdf/invoice-pdf";
+import { fileFromUrl } from "./files";
 import { billMessage, displayMobile, isPublicBase, normalizeMobile, whatsappUrl } from "@/lib/digital-bill";
 import { formatMoney } from "@/lib/format";
-import type { ReceiptData, ReceiptDesign } from "@/lib/receipt/types";
 
 /**
  * v1.5 digital (paperless) bills on WhatsApp.
@@ -26,59 +29,70 @@ import type { ReceiptData, ReceiptDesign } from "@/lib/receipt/types";
  */
 
 const hash = (t: string) => crypto.createHash("sha256").update(t).digest("hex");
-const API_BASE = () => (process.env.WHATSAPP_API_BASE || "https://graph.facebook.com/v21.0").replace(/\/+$/, "");
 
 export function publicBase(s: DigitalReceiptSettings) {
   const base = (s.public_url || "").trim() || (process.env.APP_URL ?? "").trim();
   return base && isPublicBase(base) ? base.replace(/\/+$/, "") : null;
 }
 
-export function whatsappApiReady(s: DigitalReceiptSettings) {
-  return !!(process.env.WHATSAPP_TOKEN && s.api_phone_number_id && s.api_template);
+/** Ready for automatic sending: access token (encrypted store or .env), phone number id and template. */
+export async function whatsappApiReady(s: DigitalReceiptSettings) {
+  return whatsappReady(s);
 }
 
 function canSend(ctx: Ctx) {
   return can(ctx.user, "pos.sell") || can(ctx.user, "sales.view") || can(ctx.user, "sales.view_own");
 }
 
-/** Prepares (click) or sends (api) the digital bill of a sale to a mobile number. */
-export async function sendDigitalReceipt(ctx: Ctx, saleId: number, input: { phone: string; save_to_customer?: boolean }) {
+/**
+ * Prepares (click) or queues (api) the digital bill of a sale for a mobile number.
+ * v1.6: automatic sending happens in the background (the till never waits); the answer carries the
+ * message id so the screen can show its live status. The customer's consent is recorded.
+ */
+export async function sendDigitalReceipt(ctx: Ctx, saleId: number, input: { phone: string; save_to_customer?: boolean; consent?: boolean; resend?: boolean }) {
   if (!canSend(ctx)) throw forbidden();
   const settings = await getSettings();
   const s = settings.digital_receipt;
   if (!s.enabled) throw new AppError(409, "DIGITAL_BILLS_OFF", "Digital bills are switched off in Settings > Digital bills.");
-  const m = normalizeMobile(input.phone, s.country);
-  if (!m.ok) throw unprocessable(m.message, [{ path: "phone", message: m.message }]);
   const { sale } = await getSale(ctx, saleId); // checks branch and own-sales access
-  const { data, design } = await getReceiptData(ctx, saleId);
+  // v1.6: local numbers are read as numbers of the branch's country (Settings > Branches), else the default country
+  const [bc] = await sql<{ country: string | null }[]>`select country from branches where id = ${sale.branch_id}`;
+  const m = normalizeMobile(input.phone, bc?.country || s.country);
+  if (!m.ok) throw unprocessable(m.message, [{ path: "phone", message: m.message }]);
+  if (s.require_consent && !input.consent && !(await hasConsent(m.digits, "whatsapp"))) {
+    throw new AppError(422, "CONSENT_REQUIRED", "Ask the customer if they agree to get their bill on WhatsApp, then tick the box.", [{ path: "consent", message: "Customer's agreement needed" }]);
+  }
+  const method = s.whatsapp_mode === "api" ? "api" : "click";
+  if (method === "api" && !(await whatsappReady(s))) {
+    throw new AppError(409, "WHATSAPP_NOT_SET_UP", "Automatic WhatsApp sending is not set up yet (access token, phone number ID and template in Settings > Communications). Ask an administrator, or switch to click-to-send.");
+  }
+  if (input.consent) await recordConsent(ctx, m.digits, "whatsapp", { sale_id: saleId, customer_id: sale.is_walk_in ? null : sale.customer_id });
+  // the same bill already on its way to this number: show that one instead of sending it twice
+  if (method === "api" && !input.resend) {
+    const [dup] = await sql<{ id: number; status: string; digital_receipt_id: number | null }[]>`select id, status, digital_receipt_id from messages
+      where sale_id = ${saleId} and channel = 'whatsapp' and phone = ${m.digits} and purpose = 'invoice' and status in ('pending','sending','sent','delivered','read')
+      order by id desc limit 1`;
+    if (dup) return { id: Number(dup.digital_receipt_id ?? 0), method, status: dup.status, message_id: Number(dup.id), duplicate: true, phone: m.digits, phone_display: m.display, link: null, message: null, saved_to_customer: false, wa_url: null };
+  }
   const recent = await sql`select count(*)::int as n from digital_receipts where sale_id = ${saleId} and created_at > now() - interval '1 hour'`;
   if (recent[0].n >= 10) throw new AppError(429, "RATE_LIMITED", "This bill was sent many times in the last hour. Please wait.");
 
+  const { data } = await getReceiptData(ctx, saleId);
   const token = crypto.randomBytes(18).toString("base64url");
   const base = publicBase(s);
   const link = base ? `${base}/bill/${token}` : null;
   const message = billMessage(data, s.message, { link, includeItems: s.include_items });
-  const method = s.whatsapp_mode === "api" ? "api" : "click";
-  if (method === "api" && !whatsappApiReady(s)) {
-    throw new AppError(409, "WHATSAPP_NOT_SET_UP", "Automatic WhatsApp sending is not set up yet (phone number id, template and WHATSAPP_TOKEN). Ask an administrator, or switch to click-to-send.");
-  }
   const [row] = await sql`insert into digital_receipts (sale_id, branch_id, method, phone, token_hash, status, expires_at, created_by)
     values (${saleId}, ${sale.branch_id}, ${method}, ${m.digits}, ${hash(token)}, 'prepared', now() + make_interval(days => ${s.link_days}), ${ctx.user.id})
     returning id`;
-
-  let status: "prepared" | "sent" | "failed" = "prepared";
-  let error: string | null = null;
-  if (method === "api") {
-    try {
-      const pid = await sendTemplate(s, m.digits, data, design);
-      status = "sent";
-      await sql`update digital_receipts set status = 'sent', provider_message_id = ${pid} where id = ${row.id}`;
-    } catch (e) {
-      status = "failed";
-      error = e instanceof Error ? e.message.slice(0, 500) : "WhatsApp did not accept the message.";
-      await sql`update digital_receipts set status = 'failed', error = ${error} where id = ${row.id}`;
-    }
-  }
+  const msg = await enqueueMessage({
+    channel: "whatsapp", provider: method === "api" ? "meta" : "click", purpose: "invoice", sale_id: saleId,
+    customer_id: sale.is_walk_in ? null : sale.customer_id, branch_id: sale.branch_id, digital_receipt_id: Number(row.id), phone: m.digits, country: numberCountry(m.digits),
+    template: method === "api" ? s.api_template : null, body: message,
+    payload: method === "api" ? { params: [data.business.name, data.sale.invoice_no, formatMoney(data.totals.total, data.currency)] } : {},
+    consent: !!input.consent || (await hasConsent(m.digits, "whatsapp")), created_by: ctx.user.id, status: method === "api" ? "pending" : "handed_off",
+  });
+  await sql`update digital_receipts set message_id = ${msg.id} where id = ${row.id}`;
 
   // keep the number on the customer's account when they have none yet (never on the walk-in customer)
   let savedToCustomer = false;
@@ -86,56 +100,12 @@ export async function sendDigitalReceipt(ctx: Ctx, saleId: number, input: { phon
     await sql`update customers set phone = ${m.display}, updated_at = now() where id = ${sale.customer_id} and coalesce(phone, '') = ''`;
     savedToCustomer = true;
   }
-  await auditCtx(ctx, { action: "sale.digital_receipt", entity: "sale", entityId: saleId, after: { phone: m.display, method, status, error } });
-  if (status === "failed") throw new AppError(502, "WHATSAPP_FAILED", `WhatsApp did not send the bill: ${error}`);
+  await auditCtx(ctx, { action: "sale.digital_receipt", entity: "sale", entityId: saleId, after: { phone: m.display, method, message_id: msg.id } });
   return {
-    id: Number(row.id), method, status, phone: m.digits, phone_display: m.display, link, message, saved_to_customer: savedToCustomer,
+    id: Number(row.id), method, status: method === "api" ? "pending" : "prepared", message_id: Number(msg.id), duplicate: false,
+    phone: m.digits, phone_display: m.display, link, message, saved_to_customer: savedToCustomer,
     wa_url: method === "click" ? whatsappUrl(m.digits, message, s.whatsapp_open) : null,
   };
-}
-
-/** WhatsApp Business Platform: upload the bill PDF, then send the approved template with it as the header document. */
-async function sendTemplate(s: DigitalReceiptSettings, to: string, data: ReceiptData, design: ReceiptDesign) {
-  const token = process.env.WHATSAPP_TOKEN!;
-  const logo = design.show_logo ? await fileFromUrl(data.business.logo_url).catch(() => null) : null;
-  const pdf = await invoicePdf(data, design, "a4", logo);
-  const filename = `${data.sale.invoice_no.replace(/[^\w.-]/g, "_")}.pdf`;
-  const form = new FormData();
-  form.append("messaging_product", "whatsapp");
-  form.append("type", "application/pdf");
-  form.append("file", new Blob([new Uint8Array(pdf)], { type: "application/pdf" }), filename);
-  const up = await graph(`${API_BASE()}/${s.api_phone_number_id}/media`, { method: "POST", headers: { Authorization: `Bearer ${token}` }, body: form });
-  const mediaId = String(up.id ?? "");
-  if (!mediaId) throw new Error("WhatsApp did not return a media id for the PDF.");
-  const total = formatMoney(data.totals.total, data.currency);
-  const sent = await graph(`${API_BASE()}/${s.api_phone_number_id}/messages`, {
-    method: "POST",
-    headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-    body: JSON.stringify({
-      messaging_product: "whatsapp", recipient_type: "individual", to, type: "template",
-      template: {
-        name: s.api_template, language: { code: s.api_language || "en" },
-        components: [
-          { type: "header", parameters: [{ type: "document", document: { id: mediaId, filename } }] },
-          { type: "body", parameters: [{ type: "text", text: data.business.name }, { type: "text", text: data.sale.invoice_no }, { type: "text", text: total }] },
-        ],
-      },
-    }),
-  });
-  const id = (sent.messages as { id?: string }[] | undefined)?.[0]?.id;
-  if (!id) throw new Error("WhatsApp did not return a message id.");
-  return id;
-}
-
-async function graph(url: string, init: RequestInit): Promise<Record<string, unknown>> {
-  let res: Response;
-  try { res = await fetch(url, { ...init, signal: AbortSignal.timeout(20_000) }); } catch { throw new Error("Could not reach WhatsApp. Check the internet connection."); }
-  const body = (await res.json().catch(() => ({}))) as Record<string, unknown>;
-  if (!res.ok) {
-    const err = body.error as { message?: string; error_user_msg?: string; code?: number } | undefined;
-    throw new Error(err?.error_user_msg || err?.message || `WhatsApp answered ${res.status}.`);
-  }
-  return body;
 }
 
 /** Sends the configured template with a sample bill to check the WhatsApp Business set-up. */
@@ -150,14 +120,17 @@ export async function testWhatsapp(ctx: Ctx, phone: string) {
     const text = billMessage(data, s.message, { link: base ? `${base}/bill/sample` : null, includeItems: s.include_items });
     return { method: "click" as const, wa_url: whatsappUrl(m.digits, text, s.whatsapp_open), message: text };
   }
-  if (!whatsappApiReady(s)) throw new AppError(409, "WHATSAPP_NOT_SET_UP", process.env.WHATSAPP_TOKEN ? "Enter the phone number id and template name, and save." : "WHATSAPP_TOKEN is missing in the .env file. Add it and restart OryxPOS.");
-  try {
-    const id = await sendTemplate(s, m.digits, data, design);
-    await auditCtx(ctx, { action: "settings.whatsapp_test", entity: "settings", entityId: "digital_receipt", after: { phone: m.display, ok: true } });
-    return { method: "api" as const, message_id: id };
-  } catch (e) {
-    throw new AppError(502, "WHATSAPP_FAILED", e instanceof Error ? e.message : "WhatsApp did not accept the message.");
-  }
+  if (!(await whatsappReady(s))) throw new AppError(409, "WHATSAPP_NOT_SET_UP", "Enter the access token (Settings > Communications), the phone number ID and the template name, and save.");
+  const pdf = await invoicePdf(data, design, "a4", design.show_logo ? await fileFromUrl(data.business.logo_url).catch(() => null) : null);
+  const queued = await enqueueMessage({
+    channel: "whatsapp", provider: "meta", purpose: "test", branch_id: ctx.branchId, phone: m.digits, country: numberCountry(m.digits), template: s.api_template,
+    payload: { params: [data.business.name, data.sale.invoice_no, formatMoney(data.totals.total, data.currency)], sample_pdf: pdf.toString("base64"), filename: invoiceFileName(data.sale.invoice_no) },
+    consent: true, created_by: ctx.user.id, max_attempts: 1,
+  }, { send: false });
+  const r = await processMessage(Number(queued.id));
+  await auditCtx(ctx, { action: "settings.whatsapp_test", entity: "settings", entityId: "digital_receipt", after: { phone: m.display, ok: r?.status === "sent" } });
+  if (!r || r.status !== "sent") throw new AppError(502, "WHATSAPP_FAILED", r?.error ?? "WhatsApp did not accept the message.");
+  return { method: "api" as const, message_id: r.provider_message_id, id: Number(r.id) };
 }
 
 /** Digital bills of one sale (newest first). */

@@ -3,6 +3,7 @@ import { sql } from "../db";
 import { conflict, forbidden, notFound, unprocessable } from "../errors";
 import { can, hashPassword, passwordProblems, type Ctx } from "../auth";
 import { auditCtx } from "../audit";
+import { SETTING_DEFAULTS } from "../settings";
 import { settingsSchemas, userSchema, roleSchema } from "@/lib/schemas";
 
 type UserInput = z.infer<typeof userSchema>;
@@ -127,6 +128,14 @@ export async function saveSettings(ctx: Ctx, group: string, body: unknown) {
   if (!schema) throw notFound("Unknown settings group.");
   const value = schema.parse(body);
   const [before] = await sql`select value from settings where key = ${group}`;
+  // v1.6: messaging providers are Super Admin territory
+  if (group === "sms" && !can(ctx.user, "comms.credentials")) throw forbidden("Only a Super Admin can change the SMS settings.");
+  if (group === "digital_receipt" && !can(ctx.user, "comms.credentials")) {
+    const old = { ...SETTING_DEFAULTS.digital_receipt, ...((before?.value as object) ?? {}) } as unknown as Record<string, unknown>;
+    const v = value as Record<string, unknown>;
+    const locked = ["whatsapp_mode", "api_phone_number_id", "api_template", "api_language", "api_version", "waba_id"].filter((k) => String(v[k] ?? "") !== String(old[k] ?? ""));
+    if (locked.length) throw forbidden("Only a Super Admin can change how WhatsApp messages are sent (Settings > Communications).");
+  }
   if (group === "currency") {
     const oldCode = String((before?.value as { code?: string } | undefined)?.code ?? "USD").toUpperCase();
     if ((value as { code: string }).code !== oldCode) {

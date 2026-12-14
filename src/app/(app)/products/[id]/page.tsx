@@ -28,6 +28,10 @@ export default async function ProductPage({ params }: { params: Promise<{ id: st
     from products p left join categories c on c.id = p.category_id left join brands b on b.id = p.brand_id left join units u on u.id = p.unit_id
     left join tax_rates t on t.id = p.tax_rate_id left join products pp on pp.id = p.parent_id where p.id = ${id}`;
   if (!p) notFound();
+  // v1.7: prices at the other price levels (Family, Wholesale…)
+  const levelPrices = await sql<{ id: number; name: string; price: number | null }[]>`select l.id, l.name, pp.price from price_levels l
+    left join product_prices pp on pp.price_level_id = l.id and pp.product_id = ${id} where l.is_active and not l.is_default order by l.sort_order, l.id`;
+  for (const l of levelPrices) p[`price_level_${l.id}`] = l.price === null ? "" : Number(l.price);
   const kind = p.has_variants ? "parent" : p.parent_id ? "variant" : "product";
   const settings = await getSettings();
   const today = businessToday(settings);
@@ -72,6 +76,7 @@ export default async function ProductPage({ params }: { params: Promise<{ id: st
               {[
                 ["SKU", p.sku], ["Barcode", p.barcode ?? "—"], ["Unit", p.unit_name ? `${p.unit_name} (${p.unit})` : "—"],
                 ["Selling price", <M key="sp" v={p.selling_price} className="font-semibold" />],
+                ...levelPrices.map((l) => [`${l.name} price`, l.price === null ? <span key={l.id} className="text-muted">Same as selling price</span> : <M key={l.id} v={l.price} />]),
                 ...(canCost ? [["Cost price", <M key="cp" v={p.cost_price} />], ["Margin", `${margin.toFixed(1)}%`]] : []),
                 ["Tax", p.tax_name ? `${p.tax_name} (${Number(p.tax_rate)}%)` : "No tax"], ["Minimum stock", formatQty(p.min_stock)], ["Stock tracking", p.track_stock ? "Yes" : "No"],
               ].map(([k, v], i) => (

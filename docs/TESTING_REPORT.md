@@ -1,3 +1,77 @@
+# Testing report: OryxPOS v1.7.0
+
+Date: 2026-12-13 · Environment: Linux, Node.js 22, PostgreSQL 16, Chromium (Playwright), production build.
+
+| Area | How | Result |
+|---|---|---|
+| Static checks | `tsc --noEmit` (strict), ESLint | Pass. 0 errors |
+| Unit tests | Vitest | **35 / 35 pass** (28 from 1.6 + 7 new: depreciation, cash denominations) |
+| Integration tests | Vitest on a real PostgreSQL database reinstalled from `install.sql` | **172 / 172 pass** (139 from 1.6 + 33 new) |
+| Browser smoke test | 8 users × 101 screens plus all flows from 1.1 to 1.7 | **All 76 checks pass** |
+| Phase A (browser) | Bill preview after a sale on both tills: layout switcher, Print, Options, Share | Pass (screenshots checked) |
+| Phase B (browser) | Save the POS bill as a quotation, list it, open it on the POS with `?quote=`, bill it (marked converted), A4 print; a cashier cannot choose Wholesale prices (403) | Pass |
+| Phase C (browser) | As the accountant: move money cash → bank, balances change, cash book adds up, CSV, clear a received cheque; a cashier cannot see the accounts (403) | Pass |
+| Phase D (browser) | Balance sheet balances; cash flow from the start ends at today's total of all accounts; daybook shows the transfer; Excel export; a cashier is refused (403) | Pass |
+| Phase E (browser) | As the manager: visit history on a customer, plan a follow-up, mark it done with an outcome, it appears in the history; shipping label with a barcode; cash count history by denomination | Pass |
+| Upgrade 1.6.0 → 1.7.0 | The 1.6.0 package's full database dump → `db:migrate`; every column of every 1.6 table hashed before and after | Pass: all old rows identical (only new permissions, grants, document sequences, the internal "Cheque (cleared)" method and migration row added); schema the same as a fresh 1.7.0 install |
+| Demo and dumps | `database/demo-data.sql` restored into a fresh install; `full-database-dump.sql` from the demo database | Pass |
+
+**New integration tests**
+
+* `v17-features.test.ts` (Phase A and B): price levels, customer levels and permissions, quotations
+  (pricing, status rules, conversion on checkout, repricing to today's prices).
+* `v17-finance.test.ts` (Phase C): accounts and payment-method links, ledger from sales, refunds,
+  supplier payments and expenses, vouchers and voids, transfers, cheques (clearing applies the
+  payment, bouncing does not), assets and disposal, permissions.
+* `v17-reports.test.ts` (Phase D): income statement with other income and depreciation, daybook
+  totals equal the ledger, cash flow excludes transfers and ends at the account balances, balance
+  sheet balances and matches the cash book and stock, cashiers refused.
+* `v17-followups.test.ts` (Phase E): logging and planning, checks and permissions, done with next
+  follow-up, reopen and cancel, visit history order and sales visibility, cash count history.
+
+**Not tested:** real thermal and label printers (shipping labels were checked on screen and as PDF
+page size only), the Windows scripts on a real Windows PC, Share on a real phone. rtbms.com itself
+could not be opened (sign-in only), so the comparison used your photos of BMS.
+
+---
+
+# Testing report: OryxPOS v1.6.0
+
+Date: 2026-12-13 · Environment: Linux, Node.js 22, PostgreSQL 16, Chromium (Playwright), production build.
+
+| Area | How | Result |
+|---|---|---|
+| Static checks | `tsc --noEmit` (strict), ESLint | Pass. 0 errors |
+| Unit tests | Vitest | **28 / 28 pass** |
+| Integration tests | Vitest on a real PostgreSQL database reinstalled from `install.sql` | **139 / 139 pass** (110 from 1.5 + 29 new) |
+| Browser smoke test | 8 roles × 79 screens plus all flows from 1.1 to 1.6 | **All 44 checks pass** |
+| Phase 1 (browser) | Completion screen on both tills: Preview, Download (`INV-….pdf`, a real PDF), Share; PDF saved once and reused, new version after a design change | Pass |
+| Phase 2 (browser) | Supermarket sale at a branch whose currency is AED: bill in AED, rate saved, totals in the main currency; cashier without the permission sees the branch currency only; automatic rate update against a simulated rate service, safety limit, run log; expense paid in AED | Pass |
+| Phases 3 and 4 (browser, simulated providers) | Credentials saved encrypted and shown only as "ends in …"; Test connection reads the number and the template's approval; consent required; WhatsApp and SMS sent from the completion screen in the background, live status; signed webhook moves a message to Read, a bad signature is refused (401), verification challenge answered | Pass |
+| Phase 5 (browser) | Communication log with filters, CSV export, Retry; phone-size screen without sideways scrolling | Pass (screenshots checked) |
+| Upgrade 1.5.0 → 1.6.0 | The 1.5.0 package's full database dump (3,326 sales) → `db:migrate`; every column of every 1.5 table hashed before and after | Pass: all old rows identical (only new permissions, grants and settings added); schema identical to a fresh 1.6.0 install |
+| Demo and dumps | `database/demo-data.sql` and `full-database-dump.sql` restored into empty databases | Pass |
+
+**New integration tests**
+
+* `v16-features.test.ts` (Phase 1 and 2): PDF saved in the background after checkout and reused,
+  new version when the invoice changes, separate A5 copy, other branches refused; currency
+  permission granted to selling roles on upgrade; branch currency enforced without
+  `pos.change_currency`; automatic rates (applied with history, suspicious jumps held back, failure
+  changes nothing, runs only when on and due); expenses in another currency.
+* `v16-messaging.test.ts` (Phase 3 to 5): credentials encrypted, never returned, Super Admin only,
+  audited; consent; a failing provider never fails the sale; retries with back-off; retry never
+  duplicates; interrupted sends marked; webhook verification and signature (HMAC-SHA256 of the raw
+  body); status order (a late "sent" never overrides "read"); SMS routing by branch country and
+  override, number-country check; Text.lk request format; Ooredoo token, refresh after 401;
+  test SMS; templates; communication log filters and branch limits.
+
+**Not tested:** Meta's real WhatsApp Cloud API, Text.lk and Ooredoo accounts (none available; tested
+against simulated services built from their documentation), Share on a real phone, the Windows
+scripts on a real Windows PC.
+
+---
+
 # Testing report: OryxPOS v1.5.0
 
 Date: 2026-12-13 · Environment: Linux, Node.js 22, PostgreSQL 16, Chromium (Playwright), production build.

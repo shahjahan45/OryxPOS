@@ -78,3 +78,26 @@ export function isPublicBase(url: string) {
     return u.protocol === "https:" || u.protocol === "http:";
   } catch { return false; }
 }
+
+/** v1.6: short SMS text from a template. {link} is the bare address (SMS has no room for a label). */
+export function smsMessage(d: ReceiptData, template: string, opts: { link: string | null; amount?: number | null }) {
+  const f = (n: number) => formatMoney(n, d.currency);
+  const vars: Record<string, string> = {
+    store: d.business.name, branch: d.branch.name, invoice: d.sale.invoice_no, date: formatDateTime(d.sale.created_at, d.timezone),
+    total: f(d.totals.total), amount: f(opts.amount ?? d.totals.paid), balance: f(d.totals.balance), link: opts.link ?? "",
+    customer: d.sale.customer.is_walk_in ? "" : d.sale.customer.name,
+  };
+  let out = template;
+  for (const [k, v] of Object.entries(vars)) out = out.replaceAll(`{${k}}`, v);
+  if (d.sale.status === "voided") out = "VOIDED: " + out;
+  return out.replace(/[ \t]+/g, " ").replace(/\s+([.,])/g, "$1").replace(/\n{2,}/g, "\n").trim();
+}
+
+/** Number of SMS parts the text needs (GSM-7: 160/153 chars; Unicode such as Arabic or Sinhala: 70/67). */
+export function smsParts(text: string) {
+  // eslint-disable-next-line no-control-regex
+  const gsm = /^[\u0000-\u007f£¥èéùìòÇØøÅåΔ_ΦΓΛΩΠΨΣΘΞÆæßÉ¤¡ÄÖÑÜ§¿äöñüà€\n\r]*$/.test(text);
+  const len = [...text].length;
+  const [one, many] = gsm ? [160, 153] : [70, 67];
+  return { unicode: !gsm, length: len, parts: len <= one ? 1 : Math.ceil(len / many) };
+}

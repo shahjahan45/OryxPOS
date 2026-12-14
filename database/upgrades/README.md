@@ -36,6 +36,32 @@ Administrator, Branch Manager and any role that may override discounts); new POS
 deleted. `pg_trgm` ships with PostgreSQL; the database user needs the right to create extensions
 (the owner of the database has it on PostgreSQL 13 and later).
 
+## upgrade_1.6.0_to_1.7.0.sql
+
+Bill preview, price levels, quotations, cash & bank, follow-ups. Adds the tables `price_levels`
+(Default, Family, Wholesale), `product_prices`, `quotations`, `quotation_items`, `money_accounts`
+(seeded with "Cash in hand" and "Bank account"), `branch_method_accounts`, `income_categories`
+(seeded), `fixed_assets`, `cheques`, `account_entries` and `customer_followups`; the columns
+`customers.price_level_id`, `sales.price_level_id`, `sales.quotation_id` and
+`payment_methods.account_id` (existing cash methods are linked to "Cash in hand", card, bank and
+wallet methods to "Bank account"); an inactive internal payment method `cheque_register` used when
+a cheque clears; the read-only view `account_ledger` (every money movement, built from the existing
+payments, refunds, supplier payments and expenses, so old data shows up in the cash book at once);
+document numbers QUO- and VOU-; and the permissions
+`pos.price_level`, `quotations.manage`, `accounts.view`, `accounts.manage`, `cheques.manage`,
+`assets.manage` and `customers.followup`. Nothing is deleted.
+
+## upgrade_1.5.0_to_1.6.0.sql
+
+PDF invoices, currencies, WhatsApp API and SMS. Adds the tables `invoice_documents` (saved PDF
+versions with SHA-256), `fx_update_runs`, `app_secrets` (encrypted provider credentials),
+`messages` (queue and log of WhatsApp and SMS), `message_events` and `contact_consents`; the
+columns `currency_rate_history.source`, `expenses.currency_code/fx_rate/foreign_amount/foreign_tax`,
+`digital_receipts.message_id` and `branches.country` (left empty on existing branches, which
+means the digital-bill country, QA by default); the permissions `pos.change_currency` (given to every role that can sell,
+so nothing changes for existing tills), `comms.view` and `comms.credentials`; and the settings
+groups `exchange_rates` and `sms` (both off). Nothing is changed or deleted.
+
 ## upgrade_1.4.0_to_1.5.0.sql
 
 Digital (paperless) bills. Adds the `digital_receipts` table (one row per bill sent on WhatsApp:

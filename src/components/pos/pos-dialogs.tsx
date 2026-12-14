@@ -1,6 +1,7 @@
 "use client";
 import * as React from "react";
-import { Banknote, CreditCard, Smartphone, Landmark, Plus, UserPlus, Search, Check, Trash2, Printer, FileText, RefreshCw, AlertTriangle, Mail, FileDown } from "lucide-react";
+import { Banknote, CreditCard, Smartphone, Landmark, Plus, UserPlus, Search, Check, Trash2, Printer, FileText, RefreshCw, AlertTriangle, Mail, Eye } from "lucide-react";
+import { BillPreview, BillPreviewDialog, type BillStyle } from "./bill-preview";
 import { toast } from "sonner";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
@@ -12,6 +13,7 @@ import { formatMoney, formatDateTime, type CurrencyFmt } from "@/lib/format";
 import { usePosT } from "./pos-text";
 import type { CatCustomer, CatMethod, CatRegister, CartLine, QueuedSale, DigitalReceiptCfg, ReceiptChoice } from "./types";
 import { DigitalBillPanel, ReceiptChoiceBar, receiptChoiceError } from "./digital-bill";
+import { InvoiceActions } from "./invoice-actions";
 
 const methodIcon = (t: string) => (t === "cash" ? Banknote : t === "card" ? CreditCard : t === "wallet" ? Smartphone : Landmark);
 
@@ -522,20 +524,25 @@ export interface DoneSale {
   digital?: { phone: string; paperless: boolean } | null;
   /** v1.5: phone of the selected customer, offered for the digital bill. */
   customerPhone?: string | null;
+  /** v1.6: how it was paid ("Cash", "Card", "Split payment"). */
+  method?: string | null;
 }
 
-export function DoneDialog({ sale, onClose, currency, canEmail = false, onPrint, printerName, digital = null }: {
+export function DoneDialog({ sale, onClose, currency, canEmail = false, onPrint, printerName, digital = null, billStyle = null, paper = "80mm" }: {
   sale: DoneSale | null; onClose: () => void; currency: CurrencyFmt; canEmail?: boolean; digital?: DigitalReceiptCfg | null;
-  /** Prints the receipt on this till's printer (thermal) or through the print dialog (A5/A4). */
-  onPrint?: (id: number, format: "thermal" | "a5" | "a4") => void; printerName?: string | null;
+  /** Prints the receipt on this till's printer (thermal, in the style chosen in the preview) or through the print dialog (A5/A4). */
+  onPrint?: (id: number, format: "thermal" | "a5" | "a4", style?: BillStyle) => void | Promise<void>; printerName?: string | null;
+  /** v1.7: the receipt style and paper this till prints with (for the bill preview). */
+  billStyle?: string | null; paper?: "58mm" | "80mm";
 }) {
   const t = usePosT();
+  const [previewOpen, setPreviewOpen] = React.useState(false);
   const cur = sale?.currency ?? currency;
   return (
     <Dialog open={!!sale} onOpenChange={(o) => !o && onClose()}>
       {sale && (
-        <DialogContent title={sale.offline ? t("pos.sale_saved_offline") : t("pos.sale_completed")} size={sale.id ? "lg" : "sm"}>
-          <div className={cn("grid gap-5", sale.id && "md:grid-cols-[1fr_300px]")}>
+        <DialogContent title={sale.offline ? t("pos.sale_saved_offline") : t("pos.sale_completed")} size={sale.id ? "xl" : "sm"}>
+          <div className={cn("grid gap-5", sale.id && "md:grid-cols-[1fr_340px]")}>
             <div className="flex flex-col">
               <div className="text-center">
                 <div className={cn("animate-pop-in mx-auto mb-3 flex h-14 w-14 items-center justify-center rounded-full", sale.offline ? "bg-warning-soft text-warning" : "bg-success-soft text-success")}>
@@ -543,31 +550,38 @@ export function DoneDialog({ sale, onClose, currency, canEmail = false, onPrint,
                 </div>
                 <p className="text-sm text-muted">{sale.offline ? "Offline receipt" : t("receipt.invoice")} <span className="font-mono font-medium text-ink">{sale.invoice_no}</span></p>
                 <p className="num mt-1 text-3xl font-bold">{formatMoney(sale.total, cur)}</p>
+                <p className="mt-1 text-[12.5px] text-muted" data-testid="done-meta">{cur.code}{sale.method ? ` · ${sale.method}` : ""}</p>
                 {sale.change > 0 && <p className="num animate-pop-in mt-3 rounded-xl bg-brand-soft py-3 text-2xl font-bold text-brand">{t("pos.change")}: {formatMoney(sale.change, cur)}</p>}
                 {sale.balance > 0 && <p className="num mt-2 text-sm text-warning">Charged to account: {formatMoney(sale.balance, cur)}</p>}
                 {sale.autoPrinted && <p className="mt-3 inline-flex items-center gap-1.5 rounded-full bg-success-soft px-3 py-1 text-[12.5px] font-medium text-success animate-fade-in"><Printer className="h-3.5 w-3.5" />Receipt sent to {printerName ?? "the printer"} automatically</p>}
                 {sale.offline && <p className="mt-3 text-[13px] text-muted">It will sync automatically when the connection returns. The final invoice number is assigned on sync.</p>}
               </div>
-              {digital?.enabled && (digital.ask_after_sale || sale.digital) && (
+              {digital && (digital.enabled || digital.sms?.ready) && (digital.ask_after_sale || sale.digital) && (
                 <DigitalBillPanel className="mt-4" key={sale.invoice_no} saleId={sale.id ?? null} cfg={digital} initialPhone={sale.digital?.phone ?? sale.customerPhone ?? ""} autoSend={!!sale.digital} />
               )}
               <div className="mt-5 grid grid-cols-2 gap-2">
+                {sale.id && onPrint && <Button variant="outline" className="col-span-2 md:hidden" onClick={() => setPreviewOpen(true)} data-testid="open-bill-preview"><Eye className="h-4 w-4" />Bill preview</Button>}
                 {sale.id && onPrint && <Button variant="outline" className="col-span-2" onClick={() => onPrint(sale.id!, "thermal")}><Printer className="h-4 w-4" />{t("pos.receipt")}{printerName ? <span className="truncate text-xs text-muted">· {printerName}</span> : null}<kbd className="ml-auto rounded border border-line px-1 text-[10px] text-muted">Ctrl+P</kbd></Button>}
                 {sale.id && onPrint && <Button variant="outline" onClick={() => onPrint(sale.id!, "a5")}><FileText className="h-4 w-4" />A5</Button>}
                 {sale.id && onPrint && <Button variant="outline" onClick={() => onPrint(sale.id!, "a4")}><FileText className="h-4 w-4" />{t("pos.a4_invoice")}</Button>}
-                {sale.id && <Button variant="outline" onClick={() => { window.location.href = `/api/v1/sales/${sale.id}/pdf?format=a4`; }}><FileDown className="h-4 w-4" />PDF</Button>}
+                {sale.id && <InvoiceActions className="col-span-2" saleId={sale.id} invoiceNo={sale.invoice_no} />}
                 {sale.id && canEmail && <EmailReceiptInline saleId={sale.id} />}
                 <Button autoFocus={!sale.digital} size="lg" className="col-span-2 mt-auto" onClick={onClose}>{t("pos.new_sale")} <kbd className="ml-1 rounded bg-white/20 px-1.5 text-xs">Enter</kbd></Button>
               </div>
             </div>
-            {sale.id && (
+            {sale.id && onPrint && (
               <div className="hidden md:block">
-                <p className="mb-1.5 text-xs font-medium text-muted">Receipt preview</p>
-                <iframe title="Receipt preview" src={`/print/sales/${sale.id}?format=thermal&embed=1`} className="h-[420px] w-full rounded-lg border border-line bg-white" />
+                <p className="mb-1.5 text-xs font-medium text-muted">Bill preview</p>
+                <BillPreview variant="panel" sale={{ id: sale.id, invoice_no: sale.invoice_no }} onClose={onClose} closeLabel="New sale"
+                  onPrint={onPrint} defaultStyle={billStyle} paper={paper} printerName={printerName} />
               </div>
             )}
           </div>
         </DialogContent>
+      )}
+      {sale?.id && onPrint && (
+        <BillPreviewDialog sale={previewOpen ? { id: sale.id, invoice_no: sale.invoice_no } : null} onClose={() => setPreviewOpen(false)}
+          onPrint={onPrint} defaultStyle={billStyle} paper={paper} printerName={printerName} />
       )}
     </Dialog>
   );

@@ -1,6 +1,6 @@
 import {
   LayoutDashboard, ShoppingCart, Receipt, Package, Boxes, Truck, Users, Building2, Wallet, BarChart3, Settings,
-  ScrollText, CreditCard, Home, Network, BellRing, type LucideIcon,
+  ScrollText, CreditCard, Home, Network, BellRing, Landmark, type LucideIcon,
 } from "lucide-react";
 
 export interface NavChild { href: string; label: string; perms?: string[] }
@@ -18,11 +18,17 @@ export const NAV: NavItem[] = [
   { href: "/reminders", label: "Reminders", icon: BellRing, perms: ["dashboard.view", "pos.sell"], group: "Overview" },
   { href: "/sales", label: "Sales", icon: Receipt, perms: ["sales.view", "sales.view_own"], group: "Selling", children: [
     { href: "/sales", label: "Sales history" },
+    { href: "/sales/quotations", label: "Quotations", perms: ["quotations.manage", "sales.view"] },
     { href: "/sales/digital-bills", label: "Digital bills", perms: ["sales.view"] },
+    { href: "/sales/messages", label: "Communication log", perms: ["comms.view"] },
     { href: "/reports/daily-closing", label: "Daily closing", perms: ["reports.sales"] },
     { href: "/reports/shift-summary", label: "Cashier shifts", perms: ["reports.sales"] },
+    { href: "/reports/cash-counts", label: "Cash count history", perms: ["reports.sales"] },
   ] },
-  { href: "/customers", label: "Customers", icon: Users, perms: ["customers.view"], group: "Selling" },
+  { href: "/customers", label: "Customers", icon: Users, perms: ["customers.view"], group: "Selling", children: [
+    { href: "/customers", label: "All customers" },
+    { href: "/customers/follow-ups", label: "Follow-ups", perms: ["customers.followup"] },
+  ] },
   { href: "/registers", label: "Registers", icon: CreditCard, perms: ["registers.view", "pos.register"], group: "Selling" },
   { href: "/products", label: "Products", icon: Package, perms: ["products.view"], group: "Product setup", children: [
     { href: "/products", label: "All products" },
@@ -39,6 +45,14 @@ export const NAV: NavItem[] = [
     { href: "/purchases/orders", label: "Purchase orders" },
   ] },
   { href: "/suppliers", label: "Suppliers", icon: Building2, perms: ["suppliers.view"], group: "Buying" },
+  { href: "/finance", label: "Cash & bank", icon: Landmark, perms: ["accounts.view", "cheques.manage", "assets.manage"], group: "Finance", children: [
+    { href: "/finance", label: "Accounts", perms: ["accounts.view"] },
+    { href: "/finance/cash-book", label: "Cash book", perms: ["accounts.view"] },
+    { href: "/finance/cheques", label: "Cheques", perms: ["accounts.view", "cheques.manage"] },
+    { href: "/finance/income", label: "Other income", perms: ["accounts.view"] },
+    { href: "/finance/owner", label: "Owner capital", perms: ["accounts.view"] },
+    { href: "/finance/assets", label: "Fixed assets", perms: ["accounts.view", "assets.manage"] },
+  ] },
   { href: "/expenses", label: "Expenses", icon: Wallet, perms: ["expenses.view"], group: "Finance" },
   { href: "/reports", label: "Reports", icon: BarChart3, perms: ["reports.sales", "reports.financial", "reports.inventory", "purchases.view", "registers.view"], group: "Finance", children: [
     { href: "/reports", label: "All reports" },

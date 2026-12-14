@@ -46,6 +46,7 @@ export function invoicePdf(d: ReceiptData, s: ReceiptDesign, size: "a4" | "a5", 
   const meta: [string, string][] = [[L("receipt.invoice_no"), d.sale.invoice_no], [L("receipt.date"), formatDateTime(d.sale.created_at, d.timezone)]];
   if (d.sale.due_date) meta.push([L("receipt.due_date"), d.sale.due_date]);
   if (s.show_cashier) meta.push([L("receipt.cashier"), d.sale.cashier]);
+  meta.push([L("receipt.currency"), d.currency.code]);
   if (d.is_copy) meta.push(["", L("receipt.copy")]);
   if (d.sale.status === "voided") meta.push(["", L("receipt.voided")]);
   for (const [k, v] of meta) doc.text(`${k}${k ? ":  " : ""}${safe(v)}`, left, doc.y + 1, { width, align: "right" });

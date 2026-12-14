@@ -6,7 +6,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { toast } from "sonner";
 import {
   ScanLine, Search, User, Percent, PauseCircle, ListRestart, Undo2, Keyboard, Trash2, Minus, Plus, MoreVertical, Lock, Home,
-  Printer, Check, X, Banknote, CreditCard, Wallet, ArrowDownUp, RefreshCw, Cloud, CloudOff, LayoutGrid, AlertTriangle, ShoppingBasket, Store, Monitor, Clock,
+  Printer, Eye, Check, X, Banknote, CreditCard, Wallet, ArrowDownUp, RefreshCw, Cloud, CloudOff, LayoutGrid, AlertTriangle, ShoppingBasket, Store, Monitor, Clock, FileText,
 } from "lucide-react";
 import { useApp, useCan } from "@/components/app/app-context";
 import { OnlineBadge, useOnline } from "@/components/app/shell";
@@ -20,10 +20,14 @@ import { cn } from "@/lib/utils";
 import { api, ApiError } from "@/lib/api-client";
 import { calculateCart, toMajor } from "@/lib/domain/cart";
 import { parseScanInput } from "@/lib/domain/barcode";
-import { formatMoney, formatQty } from "@/lib/format";
+import { formatMoney, formatQty, type CurrencyFmt } from "@/lib/format";
 import { makeT } from "@/lib/i18n/messages";
 import { devicePrinterId, setDevicePrinterId, shouldAutoPrint, printSale, resolvePrinter } from "@/components/receipt/printing";
-import { emptyCart, type Cart, type CartLine, type Catalog, type CatCustomer, type CatProduct, type QueuedSale, type ReceiptChoice } from "../types";
+import { BillPreviewDialog, deviceBillStyle, showPreviewAfterSale, type BillStyle } from "../bill-preview";
+import { PriceLevelSwitch } from "../price-level-switch";
+import { QuotationDialog, loadQuoteCart, quoteInCurrency, quoteParam } from "../quotation-dialog";
+import { emptyCart, priceAt, repriceCart, type Cart, type CartLine, type Catalog, type CatCustomer, type CatProduct, type QueuedSale, type ReceiptChoice } from "../types";
+import { InvoiceActions } from "../invoice-actions";
 import { DigitalBillPanel } from "../digital-bill";
 import { enqueue, readQueue, syncQueue, writeQueue } from "../offline-queue";
 import { PosTextProvider } from "../pos-text";
@@ -36,7 +40,7 @@ import { beepError, beepOk } from "../scan-sound";
 const MAX_BILLS = 4;
 const CACHE_MAX = 3000;
 
-type DialogName = "pay" | "customer" | "discount" | "hold" | "held" | "help" | "sync" | "cash" | "return" | "search" | "weight" | null;
+type DialogName = "pay" | "customer" | "discount" | "hold" | "held" | "help" | "sync" | "cash" | "return" | "search" | "weight" | "quote" | null;
 interface Feedback { key: number; kind: "ok" | "error" | "info"; title: string; detail?: string }
 interface LastSale {
   id?: number; invoice_no: string; total: number; change: number; balance: number; offline?: boolean; printed: boolean; method: string;
@@ -97,7 +101,7 @@ function useProductCache(key: string) {
 }
 
 export function MarketScreen() {
-  const { user, currency, timezone } = useApp();
+  const { user, currency: mainFmt, timezone } = useApp();
   const can = useCan();
   const online = useOnline();
   const branchId = user.activeBranchId ?? 0;
@@ -106,6 +110,16 @@ export function MarketScreen() {
   const cache = useProductCache(`pos.market.products.v1.${branchId}`);
 
   const [catalog, setCatalog] = React.useState<Catalog | null>(null);
+  // v1.6: the supermarket till sells in its branch currency (Settings > Branches); the books stay in the main currency
+  const billCur = React.useMemo(() => {
+    const code = catalog?.branch.default_currency;
+    return code ? catalog?.currencies?.find((c) => c.code === code) ?? null : null;
+  }, [catalog]);
+  const currency: CurrencyFmt = React.useMemo(() => (billCur
+    ? { ...mainFmt, code: billCur.code, symbol: billCur.symbol, decimals: billCur.decimals, symbol_position: billCur.symbol_position ?? "before" }
+    : mainFmt), [billCur, mainFmt]);
+  const toBill = React.useCallback((v: number) => (billCur ? Number((v / billCur.rate).toFixed(billCur.decimals)) : v), [billCur]);
+  const toMainAmt = React.useCallback((v: number) => (billCur ? Number((v * billCur.rate).toFixed(4)) : v), [billCur]);
   const [stale, setStale] = React.useState(false);
   const [bills, setBills] = React.useState<Cart[]>(() => [emptyCart(null)]);
   const [active, setActive] = React.useState(0);
@@ -114,6 +128,7 @@ export function MarketScreen() {
     setBills((bs) => bs.map((b, i) => (i === active ? (typeof u === "function" ? u(b) : u) : b)));
   }, [active]);
   const [hydrated, setHydrated] = React.useState(false);
+  const pendingQuote = React.useRef<number | null>(null);
   const [sel, setSel] = React.useState<number>(-1);
   const [scan, setScan] = React.useState("");
   const [feedback, setFeedback] = React.useState<Feedback | null>(null);
@@ -126,6 +141,8 @@ export function MarketScreen() {
   const [weighed, setWeighed] = React.useState<{ product: CatProduct; qty: string } | null>(null);
   const [busy, setBusy] = React.useState(false);
   const [lastSale, setLastSale] = React.useState<LastSale | null>(null);
+  /** v1.7: the bill preview popup (after a sale, or "Bill preview" on the last sale). */
+  const [preview, setPreview] = React.useState<{ id: number; invoice_no: string } | null>(null);
   const [queue, setQueue] = React.useState<QueuedSale[]>([]);
   const [returnNo, setReturnNo] = React.useState("");
   const [printerId, setPrinterIdState] = React.useState<number | null>(null);
@@ -171,6 +188,7 @@ export function MarketScreen() {
     // links from the POS home: /pos/market?open=held|return
     const open = new URLSearchParams(window.location.search).get("open");
     if (open === "held" || open === "return") { setDialog(open); window.history.replaceState(null, "", window.location.pathname); }
+    pendingQuote.current = quoteParam();
     const q = () => setQueue(readQueue());
     q();
     window.addEventListener("pos-queue", q);
@@ -205,23 +223,23 @@ export function MarketScreen() {
     const r = calculateCart({
       lines: cart.lines.map((l) => ({ qty: l.qty, unitPrice: l.price, taxRate: l.tax_rate, discountType: l.discount_type, discountValue: l.discount_value })),
       cartDiscountType: cart.cart_discount_type, cartDiscountValue: cart.cart_discount_value,
-      pricesIncludeTax: settings?.tax.prices_include_tax ?? false, decimals: d, roundingIncrement: settings?.pos.cash_rounding ?? 0,
+      pricesIncludeTax: settings?.tax.prices_include_tax ?? false, decimals: d, roundingIncrement: billCur ? 0 : settings?.pos.cash_rounding ?? 0,
     });
     return {
       subtotal: toMajor(r.subtotal, d), discount: toMajor(r.discountTotal, d), tax: toMajor(r.taxTotal, d), rounding: toMajor(r.rounding, d),
       total: toMajor(r.grandTotal, d), lines: r.lines.map((l) => toMajor(l.total, d)), lineNet: r.lines.map((l) => toMajor(l.net, d)), lineDisc: r.lines.map((l) => toMajor(l.lineDiscount + l.cartDiscountShare, d)),
       items: cart.lines.reduce((a, l) => a + l.qty, 0),
     };
-  }, [cart, currency.decimals, settings]);
+  }, [cart, currency.decimals, settings, billCur]);
 
   // ---------- printing
   const printers = React.useMemo(() => catalog?.printers ?? [], [catalog]);
   const printer = resolvePrinter(printers, { deviceId: printerId, register: myRegister });
   const invoicePrinter = resolvePrinter(printers, { register: myRegister, kind: "invoice" });
-  const doPrint = React.useCallback(async (id: number, format: "thermal" | "a5" | "a4" = "thermal") => {
+  const doPrint = React.useCallback(async (id: number, format: "thermal" | "a5" | "a4" = "thermal", style?: BillStyle) => {
     try {
       const p = format === "thermal" ? printer : invoicePrinter;
-      await printSale(id, p ? { ...p, branch_id: branchId } : null, format);
+      await printSale(id, p ? { ...p, branch_id: branchId } : null, format, style ?? deviceBillStyle());
     } catch (e) {
       toast.error((e as Error).message || "Printing failed", { action: { label: "Print dialog", onClick: () => printSale(id, null, format) } });
     }
@@ -241,18 +259,19 @@ export function MarketScreen() {
     setCart((cc) => {
       const lines = [...cc.lines];
       const idx = cc.lines.findIndex((l) => l.product_id === p.id && !l.discount_type);
-      if (idx >= 0) lines[idx] = { ...lines[idx], qty: Number((lines[idx].qty + qty).toFixed(3)), price: Number(p.price), stock: Number(p.stock) };
-      else lines.push({ product_id: p.id, name: p.name, sku: p.sku, barcode: p.barcode, price: Number(p.price), tax_rate: Number(p.tax_rate), qty, unit: p.unit, allow_decimal: p.allow_decimal, discount_type: null, discount_value: 0, track_stock: p.track_stock, stock: Number(p.stock) });
-      const next = { ...cc, lines };
+      const shown = toBill(priceAt({ price: Number(p.price), level_prices: p.level_prices }, cc.price_level_id));
+      if (idx >= 0) lines[idx] = { ...lines[idx], qty: Number((lines[idx].qty + qty).toFixed(3)), price: shown, base_price: Number(p.price), level_prices: p.level_prices ?? null, stock: Number(p.stock) };
+      else lines.push({ product_id: p.id, name: p.name, sku: p.sku, barcode: p.barcode, price: shown, base_price: Number(p.price), level_prices: p.level_prices ?? null, tax_rate: Number(p.tax_rate), qty, unit: p.unit, allow_decimal: p.allow_decimal, discount_type: null, discount_value: 0, track_stock: p.track_stock, stock: Number(p.stock) });
+      const next = { ...cc, lines, currency_code: billCur?.code ?? null };
       cartRef.current = next;
       return next;
     });
     setSel(idx >= 0 ? idx : c.lines.length);
     setLastSale(null);
     if (sound) beepOk();
-    flashFeedback("ok", p.name, `${formatQty(idx >= 0 ? c.lines[idx].qty + qty : qty)} ${p.unit || "×"} · ${formatMoney(p.price, currency)}${p.barcode ? ` · ${p.barcode}` : ""}`);
+    flashFeedback("ok", p.name, `${formatQty(idx >= 0 ? c.lines[idx].qty + qty : qty)} ${p.unit || "×"} · ${formatMoney(toBill(Number(p.price)), currency)}${p.barcode ? ` · ${p.barcode}` : ""}`);
     return true;
-  }, [settings, stale, sound, setCart, flashFeedback, currency]);
+  }, [settings, stale, sound, setCart, flashFeedback, currency, toBill, billCur]);
 
   /** A product the cashier picked or scanned without a quantity: weighed goods (kg, l…) ask for the weight first. */
   const offer = React.useCallback((p: CatProduct, qty: number | null, fromStale = false) => {
@@ -323,8 +342,8 @@ export function MarketScreen() {
     const line = p.kind === "line" ? c.lines[p.index] : null;
     if (p.kind === "line" && !line) return;
     const body = p.kind === "bill"
-      ? { action: "cancel_bill", amount: totals.total, qty: totals.items, approval: approvalCreds ?? null }
-      : { action: "remove_line", product: line!.name, qty: p.qty ?? line!.qty, amount: line!.price * (p.qty ?? line!.qty), approval: approvalCreds ?? null };
+      ? { action: "cancel_bill", amount: toMainAmt(totals.total), qty: totals.items, approval: approvalCreds ?? null }
+      : { action: "remove_line", product: line!.name, qty: p.qty ?? line!.qty, amount: toMainAmt(line!.price * (p.qty ?? line!.qty)), approval: approvalCreds ?? null };
     try {
       await api("POST", "/api/v1/pos/authorize", body);
       setRemoval(null);
@@ -368,21 +387,27 @@ export function MarketScreen() {
       client_uuid: clientUuid, register_id: myRegister?.id ?? null, customer_id: customer && !customer.is_walk_in ? customer.id : null,
       salesperson_id: cart.salesperson_id, lines: cart.lines.map((l) => ({ product_id: l.product_id, qty: l.qty, discount_type: l.discount_type, discount_value: l.discount_value })),
       cart_discount_type: cart.cart_discount_type, cart_discount_value: cart.cart_discount_value, discount_reason: cart.discount_reason || null,
-      payments, note: cart.note || null, approval: approvalCreds ?? null, source: "online" as const, currency_code: null,
+      payments, note: cart.note || null, approval: approvalCreds ?? null, source: "online" as const, currency_code: billCur?.code ?? null,
+      price_level_id: cart.price_level_id ?? null, quotation_id: cart.quotation_id ?? null,
     };
     void account;
     const methodName = payments.length > 1 ? "Split payment" : catalog.methods.find((m) => m.id === payments[0]?.method_id)?.name ?? "";
     setBusy(true);
     try {
       // Idempotency-Key: a double click or a retry after a time-out never records the sale twice
-      const r = await api<{ id: number; invoice_no: string; grand_total: number; change: number; balance_due: number }>("POST", "/api/v1/pos/checkout", payload, { "Idempotency-Key": clientUuid });
+      const r = await api<{ id: number; invoice_no: string; grand_total: number; change: number; balance_due: number; doc_grand_total: number | null; doc_change: number | null }>("POST", "/api/v1/pos/checkout", payload, { "Idempotency-Key": clientUuid });
       // a digital-only bill saves the paper: no automatic print
       const autoPrint = receipt.mode !== "digital" && shouldAutoPrint(printer, settings?.receipt.auto_print);
-      setLastSale({ id: r.id, invoice_no: r.invoice_no, total: r.grand_total, change: r.change, balance: r.balance_due, printed: autoPrint, method: methodName, digital, customerPhone });
+      const shown = billCur
+        ? { total: Number(r.doc_grand_total), change: Number(r.doc_change ?? 0), balance: toBill(r.balance_due) }
+        : { total: r.grand_total, change: r.change, balance: r.balance_due };
+      setLastSale({ id: r.id, invoice_no: r.invoice_no, ...shown, printed: autoPrint, method: methodName, digital, customerPhone });
       setDialog(null); setApproval(null);
       setCart(emptyCart(null)); setSel(-1);
-      flashFeedback("ok", `Sale ${r.invoice_no} completed`, r.change > 0 ? `Change ${formatMoney(r.change, currency)}` : undefined);
+      flashFeedback("ok", `Sale ${r.invoice_no} completed`, shown.change > 0 ? `Change ${formatMoney(shown.change, currency)}` : undefined);
       if (autoPrint) void doPrint(r.id, settings?.receipt.pos_format ?? "thermal");
+      // v1.7: the bill preview pops up (not for paperless bills); scanning the next item closes it
+      if (receipt.mode !== "digital" && showPreviewAfterSale(settings?.pos.bill_preview)) setPreview({ id: r.id, invoice_no: r.invoice_no });
     } catch (e) {
       if (e instanceof ApiError && e.code === "APPROVAL_REQUIRED") {
         setApproval({ reason: e.message, payments, account });
@@ -406,7 +431,9 @@ export function MarketScreen() {
     const m = kind === "cash" ? cashMethod : cardMethod;
     if (!m) { toast.error(`No ${kind} payment method is active. Use Payment (F9).`); return; }
     if (!cart.lines.length || needsRegister) return;
-    void doCheckout([{ method_id: m.id, amount: totals.total, reference: null, currency_code: null }], false);
+    void doCheckout([billCur
+      ? { method_id: m.id, amount: toMainAmt(totals.total), reference: null, currency_code: billCur.code, foreign_amount: totals.total }
+      : { method_id: m.id, amount: totals.total, reference: null, currency_code: null }], false);
   };
 
   async function holdCart(reference: string) {
@@ -424,6 +451,27 @@ export function MarketScreen() {
     setDialog(null); setSel(-1);
     toast.success(`Retrieved: ${h.reference}`);
   }
+  // v1.7: open a saved quotation into a bill (prices in this till's bill currency)
+  async function openQuote(id: number) {
+    try {
+      const { cart: qc, notes } = await loadQuoteCart(id, branchId);
+      if (!qc.lines.length) { toast.error(`${qc.quotation_no} has no items that can be sold now.`); return; }
+      const c = { ...quoteInCurrency(qc, billCur, true), currency_code: null };
+      const at = bills.findIndex((b) => b.quotation_id === id);
+      if (at >= 0) { setActive(at); setDialog(null); toast.message(`${qc.quotation_no} is already open.`); return; }
+      if (cart.lines.length && bills.length < MAX_BILLS) { setBills((bs) => [...bs, c]); setActive(bills.length); }
+      else { if (cart.lines.length) toast.message("Current bill replaced by the quotation."); setCart(c); }
+      setDialog(null); setSel(-1);
+      if (c.customer_id && catalog && !catalog.customers.some((x) => x.id === c.customer_id)) notes.push("The quotation's customer is not on this till's list. Choose the customer again.");
+      toast.success(`Quotation ${qc.quotation_no} opened`, notes.length ? { description: notes.join(" ") } : undefined);
+    } catch (e) { toast.error((e as Error).message); }
+  }
+  React.useEffect(() => {
+    if (!catalog || !hydrated || !pendingQuote.current) return;
+    const id = pendingQuote.current; pendingQuote.current = null;
+    void openQuote(id);
+  }, [catalog, hydrated]); // eslint-disable-line react-hooks/exhaustive-deps
+
   async function goReturn() {
     const no = returnNo.trim();
     if (!no) return;
@@ -435,7 +483,7 @@ export function MarketScreen() {
   }
 
   // ---------- keyboard: everything can be done with the scanner and the keyboard
-  const anyDialog = !!(dialog || editLine !== null || approval || removal);
+  const anyDialog = !!(dialog || editLine !== null || approval || removal || preview);
   React.useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const k = e.key;
@@ -551,6 +599,7 @@ export function MarketScreen() {
                 <DM.Item asChild><Link href="/pos" className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-2 text-sm outline-none data-[highlighted]:bg-surface-2"><LayoutGrid className="h-4 w-4" />Standard POS (product tiles)</Link></DM.Item>
                 <DM.Separator className="my-1 h-px bg-line" />
                 <DM.Item disabled={!myRegister || !can("pos.register")} onSelect={() => setDialog("cash")} className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-2 text-sm outline-none data-[disabled]:opacity-40 data-[highlighted]:bg-surface-2"><ArrowDownUp className="h-4 w-4" />Cash in / out</DM.Item>
+                {can("quotations.manage") && <DM.Item disabled={stale} onSelect={() => setDialog("quote")} className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-2 text-sm outline-none data-[disabled]:opacity-40 data-[highlighted]:bg-surface-2" data-testid="market-quotation"><FileText className="h-4 w-4" />Quotation: save or open</DM.Item>}
                 <DM.Item onSelect={() => setDialog("return")} className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-2 text-sm outline-none data-[highlighted]:bg-surface-2"><Undo2 className="h-4 w-4" />Return / refund (F8)</DM.Item>
                 <DM.Item disabled={!lastSale?.id} onSelect={() => lastSale?.id && doPrint(lastSale.id)} className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-2 text-sm outline-none data-[disabled]:opacity-40 data-[highlighted]:bg-surface-2"><Printer className="h-4 w-4" />Reprint last receipt (Ctrl+P)</DM.Item>
                 <DM.Separator className="my-1 h-px bg-line" />
@@ -614,7 +663,7 @@ export function MarketScreen() {
           </div>
 
           {/* bills */}
-          <div className="flex items-center gap-1 border-b border-line bg-surface-2/60 px-2 py-1.5" role="tablist" aria-label="Open bills">
+          <div className="flex flex-wrap items-center gap-1 border-b border-line bg-surface-2/60 px-2 py-1.5" role="tablist" aria-label="Open bills">
             {bills.map((b, i) => {
               const items = b.lines.reduce((a, l) => a + l.qty, 0);
               return (
@@ -628,6 +677,14 @@ export function MarketScreen() {
             })}
             {bills.length < MAX_BILLS && <button onClick={newBill} aria-label="New bill (Alt+N)" title="New bill (Alt+N)" className="press inline-flex h-9 w-9 items-center justify-center rounded-lg text-muted hover:bg-surface hover:text-ink"><Plus className="h-4 w-4" /></button>}
             <span className="ml-auto hidden pr-2 text-xs text-muted sm:inline">{cart.lines.length} line{cart.lines.length === 1 ? "" : "s"} · {formatQty(totals.items)} item{totals.items === 1 ? "" : "s"}</span>
+            {cart.quotation_no && (
+              <span className="inline-flex h-8 shrink-0 items-center gap-1 rounded-lg border border-brand/30 bg-brand-soft pl-2 pr-1 text-xs font-semibold text-brand" data-testid="bill-quotation">
+                <FileText className="h-3.5 w-3.5" aria-hidden />{cart.quotation_no}
+                <button type="button" aria-label="Detach quotation" title="Detach the quotation from this bill" onClick={() => setCart((c) => ({ ...c, quotation_id: null, quotation_no: null }))} className="rounded p-0.5 hover:bg-brand/10"><X className="h-3.5 w-3.5" /></button>
+              </span>
+            )}
+            <PriceLevelSwitch levels={catalog.price_levels ?? []} value={cart.price_level_id} customerLevel={customer?.price_level_id ?? null}
+              canChoose={can("pos.price_level")} onChange={(id) => { setCart((c) => repriceCart(c, id, toBill)); focusScan(); }} />
           </div>
 
           {/* cart table */}
@@ -713,13 +770,15 @@ export function MarketScreen() {
                   {lastSale.balance > 0 && <p className="num mt-1 text-sm text-warning">On account: {f(lastSale.balance)}</p>}
                   {lastSale.id && (
                     <div className="mt-3 flex flex-wrap gap-2">
+                      <Button size="sm" variant="outline" onClick={() => setPreview({ id: lastSale.id!, invoice_no: lastSale.invoice_no })} data-testid="market-bill-preview"><Eye className="h-4 w-4" />Bill preview</Button>
                       <Button size="sm" variant="outline" onClick={() => doPrint(lastSale.id!)}><Printer className="h-4 w-4" />{lastSale.printed ? "Print again" : "Print receipt"}</Button>
                       <Button size="sm" variant="outline" onClick={() => doPrint(lastSale.id!, "a4")}>A4 invoice</Button>
+                      <InvoiceActions size="sm" className="w-full" saleId={lastSale.id} invoiceNo={lastSale.invoice_no} />
                     </div>
                   )}
                   {lastSale.printed && <p className="mt-2 text-xs text-muted">Receipt sent to {printer?.name ?? "the print dialog"} automatically.</p>}
                   {lastSale.digital?.paperless && !lastSale.printed && <p className="mt-2 text-xs text-emerald-700 dark:text-emerald-400">Paperless sale: no receipt printed.</p>}
-                  {settings?.digital_receipt?.enabled && (settings.digital_receipt.ask_after_sale || lastSale.digital) && (
+                  {settings?.digital_receipt && (settings.digital_receipt.enabled || settings.digital_receipt.sms?.ready) && (settings.digital_receipt.ask_after_sale || lastSale.digital) && (
                     <DigitalBillPanel key={lastSale.invoice_no} compact className="mt-3 bg-surface/70" saleId={lastSale.id ?? null} cfg={settings.digital_receipt}
                       initialPhone={lastSale.digital?.phone ?? lastSale.customerPhone ?? ""} autoSend={!!lastSale.digital} focusSend={false} onDone={focusScan} />
                   )}
@@ -748,32 +807,37 @@ export function MarketScreen() {
       </div>
 
       {/* ------------------------------------------------ dialogs */}
-      <OpenRegisterDialog open={needsRegister && can("pos.register")} registers={catalog.registers} userId={user.id} onOpened={loadContext} currency={currency} />
+      <OpenRegisterDialog open={needsRegister && can("pos.register")} registers={catalog.registers} userId={user.id} onOpened={loadContext} currency={mainFmt} />
       {needsRegister && !can("pos.register") && (
         <Dialog open><DialogContent title="Register closed" size="sm"><p className="text-sm text-muted">No register is open for you. Ask a manager to open a register.</p></DialogContent></Dialog>
       )}
-      <ProductSearchDialog open={dialog === "search"} onOpenChange={(o) => setDialog(o ? "search" : null)} initial={searchSeed} currency={currency} categories={catalog.categories}
+      <ProductSearchDialog open={dialog === "search"} onOpenChange={(o) => setDialog(o ? "search" : null)} initial={searchSeed} currency={currency} toDisplay={toBill} categories={catalog.categories}
         showImages={!!catalog.settings.pos.show_product_images}
         onPick={(p) => { cache.put(p); setDialog(null); offer(p, null); }} />
       <Dialog open={dialog === "weight"} onOpenChange={(o) => { if (!o) { setDialog(null); setWeighed(null); } }}>
         {dialog === "weight" && weighed && (
-          <DialogContent title={weighed.product.name} description={`Sold by ${weighed.product.unit || "weight"} · ${f(weighed.product.price)} per ${weighed.product.unit || "unit"}`} size="sm"
+          <DialogContent title={weighed.product.name} description={`Sold by ${weighed.product.unit || "weight"} · ${f(toBill(weighed.product.price))} per ${weighed.product.unit || "unit"}`} size="sm"
             footer={<><Button variant="outline" onClick={() => { setDialog(null); setWeighed(null); }}>Cancel</Button><Button disabled={!(Number(weighed.qty) > 0)} onClick={() => { addLine(weighed.product, Number(weighed.qty)); setDialog(null); setWeighed(null); }}>Add</Button></>}>
             <form onSubmit={(e) => { e.preventDefault(); if (Number(weighed.qty) > 0) { addLine(weighed.product, Number(weighed.qty)); setDialog(null); setWeighed(null); } }}>
               <label className="text-sm font-medium" htmlFor="wq">Quantity ({weighed.product.unit || "units"})</label>
               <Input id="wq" autoFocus type="number" step="0.001" min="0" inputMode="decimal" value={weighed.qty} onChange={(e) => setWeighed({ ...weighed, qty: e.target.value })} className="mt-1.5 h-12 text-right text-xl" />
-              <p className="num mt-2 text-right text-sm text-muted">= {f((Number(weighed.qty) || 0) * weighed.product.price)}</p>
+              <p className="num mt-2 text-right text-sm text-muted">= {f((Number(weighed.qty) || 0) * toBill(weighed.product.price))}</p>
             </form>
           </DialogContent>
         )}
       </Dialog>
       <PayDialog open={dialog === "pay"} onOpenChange={(o) => setDialog(o ? "pay" : null)} total={totals.total} methods={catalog.methods} currency={currency}
-        customer={customer && !customer.is_walk_in ? customer : null} busy={busy} onComplete={(p, acc, rc) => doCheckout(p, acc, undefined, rc)} currencies={catalog.currencies ?? []}
+        customer={customer && !customer.is_walk_in ? customer : null} busy={busy} onComplete={(p, acc, rc) => doCheckout(p, acc, undefined, rc)}
+        bill={billCur ? { code: billCur.code, rate: billCur.rate, mainCode: mainFmt.code } : null}
+        currencies={billCur
+          ? [{ code: mainFmt.code, name: mainFmt.code, symbol: mainFmt.symbol, decimals: mainFmt.decimals, rate: 1 / billCur.rate, symbol_position: mainFmt.symbol_position }, ...(catalog.currencies ?? []).filter((c) => c.code !== billCur.code).map((c) => ({ ...c, rate: c.rate / billCur.rate }))]
+          : catalog.currencies ?? []}
         digital={settings?.digital_receipt ?? null} />
-      <CustomerDialog open={dialog === "customer"} onOpenChange={(o) => setDialog(o ? "customer" : null)} customers={catalog.customers} currency={currency} canCreate={can("customers.create", "customers.manage")}
+      <CustomerDialog open={dialog === "customer"} onOpenChange={(o) => setDialog(o ? "customer" : null)} customers={catalog.customers} currency={mainFmt} canCreate={can("customers.create", "customers.manage")}
         onSelect={(c) => {
           if (!catalog.customers.some((x) => x.id === c.id)) setCatalog({ ...catalog, customers: [...catalog.customers, c] });
-          setCart((x) => ({ ...x, customer_id: c.is_walk_in ? null : c.id })); setDialog(null);
+          // v1.7: the customer's price level applies to the whole bill
+          setCart((x) => repriceCart({ ...x, customer_id: c.is_walk_in ? null : c.id }, c.is_walk_in ? null : c.price_level_id ?? null, toBill)); setDialog(null);
         }} />
       <DiscountDialog open={dialog === "discount"} onOpenChange={(o) => setDialog(o ? "discount" : null)} limitPct={limit}
         initial={{ type: cart.cart_discount_type, value: cart.cart_discount_value, reason: cart.discount_reason }}
@@ -796,6 +860,8 @@ export function MarketScreen() {
         }} />
       <ApprovalDialog reason={approval?.reason ?? null} onCancel={() => setApproval(null)} onApprove={(a) => approval && doCheckout(approval.payments, approval.account, a, receiptRef.current)} />
       <ApprovalDialog reason={removal?.reason ?? null} onCancel={() => setRemoval(null)} onApprove={(a) => removal && requestRemoval(removal.pending, a)} />
+      <QuotationDialog open={dialog === "quote"} onOpenChange={(o) => setDialog(o ? "quote" : null)} cart={cart} customer={customer} canSave={can("quotations.manage")}
+        foreignCurrency={!!billCur} onSaved={() => { setCart(emptyCart(null)); setSel(-1); }} onOpenQuote={openQuote} money={(v) => formatMoney(v, mainFmt)} />
       <HoldDialog open={dialog === "hold"} onOpenChange={(o) => setDialog(o ? "hold" : null)} onHold={holdCart} />
       <HeldDialog open={dialog === "held"} onOpenChange={(o) => setDialog(o ? "held" : null)} onRetrieve={retrieve} currency={currency} tz={timezone} />
       <SyncDialog open={dialog === "sync"} onOpenChange={(o) => setDialog(o ? "sync" : null)} queue={queue} currency={currency} tz={timezone} onSync={() => runSync(true)}
@@ -811,6 +877,21 @@ export function MarketScreen() {
           </DialogContent>
         )}
       </Dialog>
+      <BillPreviewDialog sale={preview} onClose={() => { setPreview(null); focusScan(); }} closeOnPrint
+        onPrint={(id, fmt, style) => doPrint(id, fmt, style)} printerName={printer?.name ?? null}
+        defaultStyle={printer?.template ?? settings?.receipt.thermal_template ?? null}
+        paper={printer?.paper === "58mm" ? "58mm" : printer?.paper === "80mm" ? "80mm" : settings?.receipt.paper === "58mm" ? "58mm" : "80mm"}
+        settingDefault={settings?.pos.bill_preview}
+        summary={lastSale && preview && lastSale.id === preview.id ? (
+          <span className="flex items-center justify-center gap-3"><span className="text-muted">{lastSale.method} · {formatMoney(lastSale.total, currency)}</span>
+            {lastSale.change > 0 && <span className="num font-semibold text-ink">Change {formatMoney(lastSale.change, currency)}</span>}
+            {lastSale.printed && <span className="text-xs text-success">Printed</span>}</span>
+        ) : null}
+        onTypeAhead={(text, submit) => {
+          if (submit && !needsRegister) { scanQueue.current.push(text); void pump(); }
+          else setScan(text);
+          focusScan();
+        }} />
       <Dialog open={dialog === "help"} onOpenChange={(o) => setDialog(o ? "help" : null)}>
         {dialog === "help" && (
           <DialogContent title="Supermarket till: keyboard" size="md">

@@ -1,5 +1,6 @@
 import { sql } from "@/server/db";
 import type { FieldDef } from "@/components/shared/entity-form";
+import { listPriceLevels } from "@/server/services/price-levels";
 
 export async function productFormFields(canCost: boolean, isNew: boolean, kind: "product" | "parent" | "variant" = "product"): Promise<FieldDef[]> {
   const [cats, brands, units, taxes] = await Promise.all([
@@ -8,6 +9,7 @@ export async function productFormFields(canCost: boolean, isNew: boolean, kind: 
     sql`select id, name, short_name from units order by name`,
     sql`select id, name, rate from tax_rates where is_active order by rate`,
   ]);
+  const levels = kind === "parent" ? [] : (await listPriceLevels(true)).filter((l) => !l.is_default);
   const f: FieldDef[] = [
     kind === "variant"
       ? { name: "variant_label", label: "Variant", required: true, full: true, hint: "e.g. Red / L. The name becomes “Parent - Variant”." }
@@ -20,7 +22,9 @@ export async function productFormFields(canCost: boolean, isNew: boolean, kind: 
     { name: "tax_rate_id", label: "Tax rate", type: "select", emptyOption: "— No tax —", options: taxes.map((t) => ({ value: t.id, label: `${t.name} (${Number(t.rate)}%)` })) },
   ];
   if (canCost) f.push({ name: "cost_price", label: "Cost price", type: "number", required: true, hint: "Updated automatically from purchases (weighted average)" });
-  f.push({ name: "selling_price", label: "Selling price", type: "number", required: true });
+  f.push({ name: "selling_price", label: "Selling price", type: "number", required: true, hint: levels.length ? "The Default price level" : undefined });
+  // v1.7: a price per price level (Family, Wholesale…); empty = the selling price
+  for (const l of levels) f.push({ name: `price_level_${l.id}`, label: `${l.name} price`, type: "number", hint: "Empty = the selling price" });
   f.push({ name: "min_stock", label: "Minimum stock (alert level)", type: "number" });
   if (kind === "parent") {
     // a parent is a grouping; prices above are defaults copied to new variants

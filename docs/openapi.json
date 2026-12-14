@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "POS API",
-    "version": "1.5.0"
+    "version": "1.7.0"
   },
   "servers": [
     {
@@ -674,6 +674,48 @@
         }
       }
     },
+    "/api/v1/currencies/rates": {
+      "get": {
+        "summary": "v1.6: recent automatic rate updates (runs)",
+        "x-permission": "settings.view",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "`{ success: true, data }`"
+          },
+          "default": {
+            "description": "Error envelope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "summary": "v1.6: fetch rates from the rate service now (safety limit applies)",
+        "x-permission": "settings.manage",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "`{ success: true, data }`"
+          },
+          "default": {
+            "description": "Error envelope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/currencies/{code}": {
       "put": {
         "summary": "Update rate/name",
@@ -807,6 +849,76 @@
         }
       }
     },
+    "/api/v1/customers/{id}/followups": {
+      "get": {
+        "summary": "v1.7: `{ open, history }`: open follow-ups and the visit history (purchases and contacts)",
+        "x-permission": "customers.view",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "`{ success: true, data }`"
+          },
+          "default": {
+            "description": "Error envelope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "summary": "v1.7: `{ mode: log|plan, kind, subject, note?, due_date?, assigned_to? }` logs a call/visit or plans a follow-up",
+        "x-permission": "customers.followup",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "`{ success: true, data }`"
+          },
+          "default": {
+            "description": "Error envelope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "description": "Validated by `followupSchema` in src/lib/schemas.ts",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/customers/{id}/payments": {
       "post": {
         "summary": "POST /api/v1/customers/{id}/payments",
@@ -933,6 +1045,476 @@
         }
       }
     },
+    "/api/v1/finance/accounts": {
+      "get": {
+        "summary": "v1.7: cash, bank and wallet accounts with balances",
+        "x-permission": "[accounts.view, cheques.manage, assets.manage]",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "`{ success: true, data }`"
+          },
+          "default": {
+            "description": "Error envelope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/finance/accounts/methods": {
+      "get": {
+        "summary": "v1.7: which account each payment method pays into (default and per branch)",
+        "x-permission": "accounts.view",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "`{ success: true, data }`"
+          },
+          "default": {
+            "description": "Error envelope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "summary": "v1.7: `{ defaults, overrides[] }` links payment methods to accounts",
+        "x-permission": "accounts.manage",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "`{ success: true, data }`"
+          },
+          "default": {
+            "description": "Error envelope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "description": "Validated by `methodAccountsSchema` in src/lib/schemas.ts",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/finance/assets": {
+      "get": {
+        "summary": "v1.7: fixed assets with depreciation and book value `?as_of`",
+        "x-permission": "[assets.manage, accounts.view]",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "`{ success: true, data }`"
+          },
+          "default": {
+            "description": "Error envelope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "summary": "v1.7: add a fixed asset (optionally paid from an account)",
+        "x-permission": "assets.manage",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "`{ success: true, data }`"
+          },
+          "default": {
+            "description": "Error envelope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "description": "Validated by `assetSchema` in src/lib/schemas.ts",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/finance/assets/{id}/dispose": {
+      "post": {
+        "summary": "v1.7: `{ disposed_on, amount, account_id? }` sell or write off; gain or loss reported",
+        "x-permission": "assets.manage",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "`{ success: true, data }`"
+          },
+          "default": {
+            "description": "Error envelope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "description": "Validated by `disposeAssetSchema` in src/lib/schemas.ts",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/finance/cash-book": {
+      "get": {
+        "summary": "v1.7: `?account_id&from&to&kind&page&per` opening, movements with running balance, closing; `?format=csv`",
+        "x-permission": "accounts.view",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "`{ success: true, data }`"
+          },
+          "default": {
+            "description": "Error envelope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/finance/cheques": {
+      "get": {
+        "summary": "v1.7: cheque register `?direction&status&due&q&page&per` with summary",
+        "x-permission": "[cheques.manage, accounts.view]",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "`{ success: true, data }`"
+          },
+          "default": {
+            "description": "Error envelope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "summary": "v1.7: record a received or issued cheque",
+        "x-permission": "cheques.manage",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "`{ success: true, data }`"
+          },
+          "default": {
+            "description": "Error envelope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "description": "Validated by `chequeSchema` in src/lib/schemas.ts",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/finance/cheques/{id}/action": {
+      "post": {
+        "summary": "v1.7: `{ action: deposit|clear|bounce|cancel, date?, account_id?, reason? }`. Clearing posts the payment to the customer or supplier",
+        "x-permission": "cheques.manage",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "`{ success: true, data }`"
+          },
+          "default": {
+            "description": "Error envelope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "description": "Validated by `chequeActionSchema` in src/lib/schemas.ts",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/finance/transfers": {
+      "post": {
+        "summary": "v1.7: `{ from_account_id, to_account_id, amount, entry_date, reference? }` moves money between your accounts",
+        "x-permission": "accounts.manage",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "`{ success: true, data }`"
+          },
+          "default": {
+            "description": "Error envelope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "description": "Validated by `moneyTransferSchema` in src/lib/schemas.ts",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/finance/vouchers": {
+      "get": {
+        "summary": "v1.7: vouchers `?kind&from&to&q&page&per`",
+        "x-permission": "accounts.view",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "`{ success: true, data }`"
+          },
+          "default": {
+            "description": "Error envelope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "summary": "v1.7: other income, owner capital or drawing, adjustment (VOU-\u2026 number)",
+        "x-permission": "accounts.manage",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "`{ success: true, data }`"
+          },
+          "default": {
+            "description": "Error envelope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "description": "Validated by `voucherSchema` in src/lib/schemas.ts",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/finance/vouchers/{id}/void": {
+      "post": {
+        "summary": "v1.7: `{ reason }` voids a voucher (both halves of a transfer). Cheque and asset vouchers are refused",
+        "x-permission": "accounts.manage",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "`{ success: true, data }`"
+          },
+          "default": {
+            "description": "Error envelope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "description": "Validated by `voidSchema` in src/lib/schemas.ts",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/followups": {
+      "get": {
+        "summary": "v1.7: follow-ups across customers `?status=open|done|all&scope=overdue|today|week|mine`",
+        "x-permission": "customers.followup",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "`{ success: true, data }`"
+          },
+          "default": {
+            "description": "Error envelope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/followups/{id}/action": {
+      "post": {
+        "summary": "v1.7: `{ action: done|cancel|reopen, outcome?, next_date?, next_subject? }`",
+        "x-permission": "customers.followup",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "`{ success: true, data }`"
+          },
+          "default": {
+            "description": "Error envelope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "description": "Validated by `followupActionSchema` in src/lib/schemas.ts",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/inventory/adjustments": {
       "post": {
         "summary": "POST /api/v1/inventory/adjustments",
@@ -1032,6 +1614,90 @@
       "post": {
         "summary": "POST /api/v1/inventory/transfers/{id}/receive",
         "x-permission": "inventory.transfer",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "`{ success: true, data }`"
+          },
+          "default": {
+            "description": "Error envelope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/messages": {
+      "get": {
+        "summary": "v1.6: communication log `?q&from&to&branch&channel&status&provider&page&per`, with `summary` by status; `?format=csv` exports. Limited to the user's branches",
+        "x-permission": "comms.view",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "`{ success: true, data }`"
+          },
+          "default": {
+            "description": "Error envelope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/messages/{id}": {
+      "get": {
+        "summary": "v1.6: one message with its status events (for live status on the till). Its creator, or `comms.view` in its branch",
+        "x-permission": "signed-in (checked in service)",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "`{ success: true, data }`"
+          },
+          "default": {
+            "description": "Error envelope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/messages/{id}/retry": {
+      "post": {
+        "summary": "v1.6: new attempt of a failed message, once (409 `NOT_FAILED`, `NOT_RETRYABLE` for click-to-send, `ALREADY_SENT` if a newer one is under way). Audited",
+        "x-permission": "comms.view",
         "parameters": [
           {
             "name": "id",
@@ -1320,6 +1986,38 @@
                 "schema": {
                   "$ref": "#/components/schemas/Error"
                 }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/price-levels/bulk": {
+      "post": {
+        "summary": "POST /api/v1/price-levels/bulk",
+        "x-permission": "products.manage",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "`{ success: true, data }`"
+          },
+          "default": {
+            "description": "Error envelope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "description": "Validated by an inline zod schema in the route",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
               }
             }
           }
@@ -1924,6 +2622,130 @@
         },
         "requestBody": {
           "description": "Validated by `purchaseReturnSchema` in src/lib/schemas.ts",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/quotations": {
+      "get": {
+        "summary": "v1.7: quotations `?q&status&page&per`",
+        "x-permission": "[quotations.manage, sales.view]",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "`{ success: true, data }`"
+          },
+          "default": {
+            "description": "Error envelope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "summary": "v1.7: save a quotation (customer or name/phone, price level, valid days, lines with discounts, cart discount). Priced like a sale; never moves stock or money",
+        "x-permission": "quotations.manage",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "`{ success: true, data }`"
+          },
+          "default": {
+            "description": "Error envelope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "description": "Validated by `quotationSchema` in src/lib/schemas.ts",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/quotations/{id}": {
+      "get": {
+        "summary": "v1.7: one quotation with items and today's level prices",
+        "x-permission": "[quotations.manage, sales.view]",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "`{ success: true, data }`"
+          },
+          "default": {
+            "description": "Error envelope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/quotations/{id}/status": {
+      "post": {
+        "summary": "v1.7: `{ action: accept|reopen|cancel }`. 409 once billed",
+        "x-permission": "quotations.manage",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "`{ success: true, data }`"
+          },
+          "default": {
+            "description": "Error envelope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "description": "Validated by an inline zod schema in the route",
           "content": {
             "application/json": {
               "schema": {
@@ -2882,6 +3704,47 @@
         }
       }
     },
+    "/api/v1/sales/{id}/sms": {
+      "post": {
+        "summary": "v1.6: `{ phone, purpose?: invoice|payment|order|transaction, consent?, resend? }` queues an SMS through the branch's gateway; returns at once with `message_id`. Errors 422 bad number / `CONSENT_REQUIRED`, 409 `SMS_OFF` / `SMS_NOT_SET_UP`, 429 `RATE_LIMITED` (5 an hour per sale)",
+        "x-permission": "[pos.sell, sales.view, sales.view_own]",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "`{ success: true, data }`"
+          },
+          "default": {
+            "description": "Error envelope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "description": "Validated by an inline zod schema in the route",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/sales/{id}/void": {
       "post": {
         "summary": "POST /api/v1/sales/{id}/void",
@@ -2939,6 +3802,58 @@
                 "schema": {
                   "$ref": "#/components/schemas/Error"
                 }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/settings/credentials": {
+      "get": {
+        "summary": "v1.6: which provider credentials are set (`set`, last 4 characters, who/when, from .env). Never the values. Super Admin",
+        "x-permission": "comms.credentials",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "`{ success: true, data }`"
+          },
+          "default": {
+            "description": "Error envelope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "summary": "v1.6: `{ key, value }` saves one credential encrypted (`value: \"\"` clears it). Audited. Super Admin",
+        "x-permission": "comms.credentials",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "`{ success: true, data }`"
+          },
+          "default": {
+            "description": "Error envelope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "description": "Validated by an inline zod schema in the route",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
               }
             }
           }
@@ -3003,6 +3918,60 @@
             "application/json": {
               "schema": {
                 "type": "object"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/settings/sms-test": {
+      "post": {
+        "summary": "v1.6: `{ phone, gateway? }` sends a test SMS synchronously and reports the gateway's answer",
+        "x-permission": "settings.manage",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "`{ success: true, data }`"
+          },
+          "default": {
+            "description": "Error envelope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "description": "Validated by an inline zod schema in the route",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/settings/whatsapp-check": {
+      "post": {
+        "summary": "v1.6: reads the WhatsApp phone number and the bill template's approval from Meta",
+        "x-permission": "settings.manage",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "`{ success: true, data }`"
+          },
+          "default": {
+            "description": "Error envelope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
               }
             }
           }

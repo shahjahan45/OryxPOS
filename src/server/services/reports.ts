@@ -2,10 +2,17 @@ import { sql } from "../db";
 import { forbidden, notFound } from "../errors";
 import { can, type Ctx } from "../auth";
 import { getSettings } from "../settings";
+import { depreciation, depreciationForPeriod } from "@/lib/domain/depreciation";
+import { KIND_LABEL } from "@/lib/domain/ledger-kinds";
+import { countRows } from "@/lib/denominations";
 
 export type ColType = "text" | "money" | "number" | "percent" | "date" | "datetime" | "badge";
 export interface Column { key: string; label: string; type: ColType; total?: boolean }
-export interface ReportParams { from: string; to: string; branchIds: number[]; tz: string; group?: string; q?: string }
+export interface ReportParams {
+  from: string; to: string; branchIds: number[]; tz: string; group?: string; q?: string;
+  /** v1.7: true when the selection is the whole business (all branches, user sees every branch): shared accounts count. */
+  whole?: boolean; today?: string;
+}
 export interface ReportDef {
   key: string;
   title: string;
@@ -14,6 +21,8 @@ export interface ReportDef {
   perm: string;
   options?: { key: string; label: string; values: { value: string; label: string }[] };
   usesDates?: boolean;
+  /** v1.7: a position "as of today" for the whole business; no branch or date choice. */
+  noBranch?: boolean;
   columns: (p: ReportParams) => Column[];
   run: (p: ReportParams) => Promise<Record<string, unknown>[]>;
 }
@@ -62,6 +71,35 @@ export const REPORTS: ReportDef[] = [
       left join cm on cm.branch_id = br.id and cm.day = days.day left join e on e.branch_id = br.id and e.day = days.day
       where coalesce(s.bills,0) + coalesce(r.returns,0) + coalesce(cm.cash_in,0) + coalesce(cm.cash_out,0) + coalesce(e.expenses,0) > 0
       order by days.day desc, br.name`,
+  },
+  {
+    key: "cash-counts", title: "Cash count history", section: "Sales", perm: "reports.sales", usesDates: true,
+    description: "Notes and coins counted when each register was closed, with the expected cash and the difference. Group by denomination to see the totals.",
+    options: { key: "group", label: "Show", values: [{ value: "session", label: "Each closing" }, { value: "denomination", label: "Totals by denomination" }] },
+    columns: (p) => p.group === "denomination"
+      ? [{ key: "denomination", label: "Note / coin", type: "number" }, { key: "closings", label: "Closings", type: "number" },
+         { key: "count", label: "Pieces counted", type: "number", total: true }, { key: "amount", label: "Amount", type: "money", total: true }]
+      : [{ key: "closed_at", label: "Closed", type: "datetime" }, { key: "register", label: "Register", type: "text" },
+         { key: "cashier", label: "Closed by", type: "text" }, { key: "breakdown", label: "Counted notes and coins", type: "text" },
+         { key: "expected_cash", label: "Expected", type: "money", total: true }, { key: "counted_cash", label: "Counted", type: "money", total: true },
+         { key: "difference", label: "Over / short", type: "money", total: true }],
+    run: async (p) => {
+      if (p.group === "denomination") {
+        return sql`select d.key::numeric as denomination, count(distinct rs.id)::int as closings, sum(d.value::numeric) as count, sum(d.key::numeric * d.value::numeric) as amount
+          from register_sessions rs cross join lateral jsonb_each_text(coalesce(rs.denominations, '{}'::jsonb)) d
+          where rs.status = 'closed' and rs.branch_id in ${ids(p)} and ${inRange("rs.closed_at", p)} and d.key ~ '^[0-9]+([.][0-9]+)?$' and d.value ~ '^[0-9]+$'
+          group by 1 having sum(d.value::numeric) > 0 order by 1 desc`;
+      }
+      const rows = await sql`select rs.closed_at, b.name || ' · ' || r.name as register, coalesce(cu.name, u.name) as cashier, rs.denominations,
+          rs.expected_cash, rs.counted_cash, rs.difference
+        from register_sessions rs join branches b on b.id = rs.branch_id join registers r on r.id = rs.register_id
+        join users u on u.id = rs.user_id left join users cu on cu.id = rs.closed_by
+        where rs.status = 'closed' and rs.branch_id in ${ids(p)} and ${inRange("rs.closed_at", p)} order by rs.closed_at desc`;
+      return rows.map(({ denominations, ...r }) => {
+        const parts = countRows(denominations as Record<string, number> | null);
+        return { ...r, breakdown: parts.length ? parts.map((x) => `${x.value >= 1 ? x.value : x.value.toFixed(2)} × ${x.count}`).join(", ") : "Total only" };
+      });
+    },
   },
   {
     key: "shift-summary", title: "Shift summary", section: "Sales", perm: "reports.sales", usesDates: true,
@@ -228,8 +266,8 @@ export const REPORTS: ReportDef[] = [
       group by 1 order by revenue desc`,
   },
   {
-    key: "profit-loss", title: "Profit and loss", section: "Financial", perm: "reports.financial", usesDates: true,
-    description: "Revenue, cost of goods sold, gross profit, expenses by category and net profit.",
+    key: "profit-loss", title: "Income statement (profit and loss)", section: "Financial", perm: "reports.financial", usesDates: true,
+    description: "Revenue, cost of goods sold, gross profit, expenses, depreciation, other income and net profit for the period.",
     columns: () => [{ key: "line", label: "Line", type: "text" }, { key: "amount", label: "Amount", type: "money" }],
     run: async (p) => {
       const [s] = await sql`select coalesce(sum(grand_total - tax_total),0) as revenue, coalesce(sum(cost_total),0) as cogs
@@ -239,19 +277,164 @@ export const REPORTS: ReportDef[] = [
         from sale_returns r where r.branch_id in ${ids(p)} and ${inRange("r.created_at", p)}`;
       const exp = await sql`select ec.name, sum(e.amount) as amount from expenses e join expense_categories ec on ec.id = e.category_id
         where e.status = 'active' and e.branch_id in ${ids(p)} and e.expense_date between ${p.from}::date and ${p.to}::date group by 1 order by 2 desc`;
+      const inc = await sql`select coalesce(ic.name, 'Other income') as name, sum(ae.amount) as amount from account_entries ae
+        left join income_categories ic on ic.id = ae.income_category_id
+        where ae.kind = 'other_income' and ae.voided_at is null and ae.branch_id in ${ids(p)} and ae.entry_date between ${p.from}::date and ${p.to}::date
+        group by 1 order by 2 desc`;
+      const assets = await sql`select to_char(purchase_date, 'YYYY-MM-DD') as purchase_date, cost, salvage_value, useful_life_months, status,
+          to_char(disposed_on, 'YYYY-MM-DD') as disposed_on, disposal_amount
+        from fixed_assets where branch_id in ${ids(p)} and purchase_date <= ${p.to}::date`;
+      let dep = 0, gain = 0;
+      for (const a of assets) {
+        const asset = { purchase_date: a.purchase_date as string, cost: Number(a.cost), salvage_value: Number(a.salvage_value),
+          useful_life_months: a.useful_life_months ? Number(a.useful_life_months) : null, disposed_on: a.disposed_on as string | null };
+        dep += depreciationForPeriod(asset, p.from, p.to);
+        if (a.status === "disposed" && a.disposed_on && a.disposed_on >= p.from && a.disposed_on <= p.to)
+          gain += Number(a.disposal_amount ?? 0) - depreciation(asset, a.disposed_on as string).bookValue;
+      }
+      dep = Math.round(dep * 100) / 100; gain = Math.round(gain * 100) / 100;
       const revenue = Number(s.revenue) - Number(r.returns);
       const cogs = Number(s.cogs) - Number(r.cost_back);
       const gross = revenue - cogs;
-      const expTotal = exp.reduce((a, e) => a + Number(e.amount), 0);
+      const expTotal = exp.reduce((a, e) => a + Number(e.amount), 0) + dep;
+      const operating = gross - expTotal;
+      const incTotal = inc.reduce((a, e) => a + Number(e.amount), 0) + gain;
       return [
+        { line: "Revenue", _heading: true },
         { line: "Sales (excl. tax)", amount: Number(s.revenue) },
         { line: "Less: sales returns", amount: -Number(r.returns) },
         { line: "Net revenue", amount: revenue, _strong: true },
         { line: "Cost of goods sold", amount: -cogs },
         { line: "Gross profit", amount: gross, _strong: true },
+        { line: "Operating expenses", _heading: true },
         ...exp.map((e) => ({ line: `Expense: ${e.name}`, amount: -Number(e.amount) })),
+        ...(dep ? [{ line: "Depreciation of fixed assets", amount: -dep }] : []),
         { line: "Total expenses", amount: -expTotal, _strong: true },
-        { line: "Net profit", amount: gross - expTotal, _strong: true },
+        { line: "Operating profit", amount: operating, _strong: true },
+        ...(inc.length || gain ? [{ line: "Other income", _heading: true }] : []),
+        ...inc.map((e) => ({ line: `Income: ${e.name}`, amount: Number(e.amount) })),
+        ...(gain ? [{ line: gain > 0 ? "Gain on sale of assets" : "Loss on sale of assets", amount: gain }] : []),
+        ...(inc.length || gain ? [{ line: "Total other income", amount: incTotal, _strong: true }] : []),
+        { line: "Net profit", amount: operating + incTotal, _strong: true, _total: true },
+      ];
+    },
+  },
+  {
+    key: "daybook", title: "Daybook", section: "Financial", perm: "reports.financial", usesDates: true,
+    description: "Every money movement in time order: sales takings, customer and supplier payments, refunds, expenses, vouchers, cheques and transfers.",
+    columns: () => [
+      { key: "ts", label: "Date and time", type: "datetime" }, { key: "type", label: "Type", type: "text" },
+      { key: "reference", label: "Reference", type: "text" }, { key: "description", label: "Details", type: "text" },
+      { key: "party", label: "Party", type: "text" }, { key: "account", label: "Account", type: "text" },
+      { key: "money_in", label: "Money in", type: "money", total: true }, { key: "money_out", label: "Money out", type: "money", total: true },
+    ],
+    run: async (p) => {
+      const rows = await sql`select l.ts, l.kind, l.reference, l.description, l.party, a.name as account,
+          case when l.direction = 'in' then l.amount end as money_in, case when l.direction = 'out' then l.amount end as money_out
+        from account_ledger l join money_accounts a on a.id = l.account_id
+        where l.branch_id in ${ids(p)} and l.entry_date between ${p.from}::date and ${p.to}::date
+        order by l.entry_date, l.ts, l.source, l.source_id`;
+      return rows.map(({ kind, ...r }) => ({ ...r, type: KIND_LABEL[kind as string] ?? String(kind) }));
+    },
+  },
+  {
+    key: "cash-flow", title: "Cash flow statement", section: "Financial", perm: "reports.financial", usesDates: true,
+    description: "Cash and bank money in and out for the period, by operating, investing and financing activity (direct method). Transfers between your own accounts are left out.",
+    columns: () => [{ key: "line", label: "Line", type: "text" }, { key: "amount", label: "Amount", type: "money" }],
+    run: async (p) => {
+      const g = await sql`select kind, direction, sum(amount) as amount from account_ledger
+        where branch_id in ${ids(p)} and entry_date between ${p.from}::date and ${p.to}::date and kind <> 'transfer' group by 1, 2`;
+      const v = (kind: string, dir: string) => Number(g.find((x) => x.kind === kind && x.direction === dir)?.amount ?? 0);
+      const receipts = v("sale", "in") + v("customer_payment", "in") + v("cheque", "in");
+      const refunds = v("refund", "out");
+      const suppliers = v("supplier_payment", "out") + v("cheque", "out");
+      const expenses = v("expense", "out");
+      const other = v("other_income", "in");
+      const adj = v("adjustment", "in") - v("adjustment", "out");
+      const operating = receipts - refunds - suppliers - expenses + other + adj;
+      const investing = v("asset_sale", "in") - v("asset_purchase", "out");
+      const financing = v("owner_capital", "in") - v("owner_drawing", "out");
+      const net = operating + investing + financing;
+      const rows: Record<string, unknown>[] = [
+        { line: "Operating activities", _heading: true },
+        { line: "Received from customers (sales, payments on account, cheques)", amount: receipts },
+        { line: "Refunds paid to customers", amount: -refunds },
+        { line: "Paid to suppliers (incl. cheques issued)", amount: -suppliers },
+        { line: "Expenses paid", amount: -expenses },
+        { line: "Other income received", amount: other },
+        ...(adj ? [{ line: "Adjustments", amount: adj }] : []),
+        { line: "Net cash from operating activities", amount: operating, _strong: true },
+        { line: "Investing activities", _heading: true },
+        { line: "Fixed assets bought", amount: -v("asset_purchase", "out") },
+        { line: "Fixed assets sold", amount: v("asset_sale", "in") },
+        { line: "Net cash from investing activities", amount: investing, _strong: true },
+        { line: "Financing activities", _heading: true },
+        { line: "Owner capital introduced", amount: v("owner_capital", "in") },
+        { line: "Owner drawings", amount: -v("owner_drawing", "out") },
+        { line: "Net cash from financing activities", amount: financing, _strong: true },
+        { line: "Net change in cash and bank", amount: net, _strong: true, _total: true },
+      ];
+      if (p.whole) {
+        const [o] = await sql`select coalesce((select sum(opening_balance) from money_accounts a
+              where (a.opening_date is null or a.opening_date < ${p.from}::date)), 0)
+            + coalesce((select sum(case direction when 'in' then amount else -amount end) from account_ledger where entry_date < ${p.from}::date), 0) as opening,
+          coalesce((select sum(opening_balance) from money_accounts a where a.opening_date >= ${p.from}::date and a.opening_date <= ${p.to}::date), 0) as new_openings`;
+        const opening = Number(o.opening), newOpen = Number(o.new_openings);
+        rows.push({ line: "Cash and bank at the start", amount: opening });
+        if (newOpen) rows.push({ line: "Opening balances of accounts started in this period", amount: newOpen });
+        rows.push({ line: "Cash and bank at the end", amount: Math.round((opening + newOpen + net) * 10000) / 10000, _strong: true, _total: true });
+      }
+      return rows;
+    },
+  },
+  {
+    key: "balance-sheet", title: "Balance sheet", section: "Financial", perm: "reports.financial", noBranch: true,
+    description: "What the business owns and owes today: cash and bank, customer balances, stock at cost and fixed assets, against supplier balances and the owner's equity.",
+    columns: () => [{ key: "line", label: "Line", type: "text" }, { key: "amount", label: "Amount", type: "money" }],
+    run: async (p) => {
+      const scope = p.whole ? sql`true` : sql`(a.branch_id is null or a.branch_id in ${ids(p)})`;
+      const accounts = await sql`select a.name, a.type, a.opening_balance + coalesce((select sum(case l.direction when 'in' then l.amount else -l.amount end)
+          from account_ledger l where l.account_id = a.id), 0) as balance
+        from money_accounts a where ${scope} order by case a.type when 'cash' then 0 when 'bank' then 1 else 2 end, a.name`;
+      const [c] = await sql`select coalesce(sum(balance) filter (where balance > 0), 0) as receivable, coalesce(-sum(balance) filter (where balance < 0), 0) as advances
+        from customers where deleted_at is null`;
+      const [su] = await sql`select coalesce(sum(balance) filter (where balance > 0), 0) as payable, coalesce(-sum(balance) filter (where balance < 0), 0) as advances
+        from suppliers where deleted_at is null`;
+      const [st] = await sql`select coalesce(sum(sl.quantity * pr.cost_price), 0) as value from stock_levels sl join products pr on pr.id = sl.product_id
+        where pr.deleted_at is null and pr.track_stock and sl.quantity > 0 and sl.branch_id in ${ids(p)}`;
+      const fa = await sql`select to_char(purchase_date, 'YYYY-MM-DD') as purchase_date, cost, salvage_value, useful_life_months, status, to_char(disposed_on, 'YYYY-MM-DD') as disposed_on
+        from fixed_assets where branch_id in ${ids(p)} and status = 'active' and purchase_date <= ${p.today ?? p.to}::date`;
+      const book = fa.reduce((t, a) => t + depreciation({ purchase_date: a.purchase_date as string, cost: Number(a.cost), salvage_value: Number(a.salvage_value),
+        useful_life_months: a.useful_life_months ? Number(a.useful_life_months) : null }, p.today ?? p.to).bookValue, 0);
+      const [eq] = await sql`select coalesce(sum(amount) filter (where kind = 'owner_capital'), 0) as capital, coalesce(sum(amount) filter (where kind = 'owner_drawing'), 0) as drawings
+        from account_entries where voided_at is null and kind in ('owner_capital','owner_drawing') and branch_id in ${ids(p)}`;
+      const r2 = (n: number) => Math.round(n * 100) / 100;
+      const cash = accounts.reduce((t, a) => t + Number(a.balance), 0);
+      const current = cash + Number(c.receivable) + Number(su.advances) + Number(st.value);
+      const assetsTotal = r2(current + book);
+      const liabilities = r2(Number(su.payable) + Number(c.advances));
+      const capital = Number(eq.capital), drawings = Number(eq.drawings);
+      const retained = r2(assetsTotal - liabilities - (capital - drawings));
+      return [
+        { line: "Current assets", _heading: true },
+        ...accounts.map((a) => ({ line: `${a.name} (${a.type})`, amount: Number(a.balance) })),
+        { line: "Customers owe you (receivables)", amount: Number(c.receivable) },
+        ...(Number(su.advances) ? [{ line: "Advances paid to suppliers", amount: Number(su.advances) }] : []),
+        { line: "Stock at cost", amount: Number(st.value) },
+        { line: "Total current assets", amount: r2(current), _strong: true },
+        { line: "Fixed assets", _heading: true },
+        { line: "Fixed assets at book value (cost less depreciation)", amount: r2(book) },
+        { line: "Total assets", amount: assetsTotal, _strong: true, _total: true },
+        { line: "Liabilities", _heading: true },
+        { line: "You owe suppliers (payables)", amount: Number(su.payable) },
+        ...(Number(c.advances) ? [{ line: "Customer advances and credit notes", amount: Number(c.advances) }] : []),
+        { line: "Total liabilities", amount: liabilities, _strong: true },
+        { line: "Owner's equity", _heading: true },
+        { line: "Owner capital introduced", amount: capital },
+        { line: "Less: owner drawings", amount: -drawings },
+        { line: "Retained profit and opening balances (balancing figure)", amount: retained },
+        { line: "Total equity", amount: r2(capital - drawings + retained), _strong: true },
+        { line: "Total liabilities and equity", amount: r2(liabilities + capital - drawings + retained), _strong: true, _total: true },
       ];
     },
   },
@@ -583,22 +766,24 @@ export function visibleReports(ctx: Ctx) {
   return REPORTS.filter((r) => can(ctx.user, r.perm));
 }
 
-export async function resolveParams(ctx: Ctx, sp: Record<string, string | undefined>): Promise<ReportParams> {
+export async function resolveParams(ctx: Ctx, sp: Record<string, string | undefined>, opts: { noBranch?: boolean } = {}): Promise<ReportParams> {
   const settings = await getSettings();
   const today = new Date().toLocaleDateString("en-CA", { timeZone: settings.business.timezone || "UTC" });
   const from = /^\d{4}-\d{2}-\d{2}$/.test(sp.from ?? "") ? sp.from! : today.slice(0, 8) + "01";
   const to = /^\d{4}-\d{2}-\d{2}$/.test(sp.to ?? "") ? sp.to! : today;
   let branchIds: number[];
-  if (!sp.branch || sp.branch === "current") branchIds = ctx.branchId ? [ctx.branchId] : [];
+  if (opts.noBranch) branchIds = ctx.user.branchIds;
+  else if (!sp.branch || sp.branch === "current") branchIds = ctx.branchId ? [ctx.branchId] : [];
   else if (sp.branch === "all") branchIds = ctx.user.branchIds;
   else branchIds = [Number(sp.branch)].filter((b) => ctx.user.branchIds.includes(b));
-  return { from, to, branchIds, tz: settings.business.timezone || "UTC", group: sp.group, q: sp.q };
+  const whole = ctx.user.allBranches && ctx.user.branchIds.every((b) => branchIds.includes(b));
+  return { from, to, branchIds, tz: settings.business.timezone || "UTC", group: sp.group, q: sp.q, whole, today };
 }
 
 export async function runReport(ctx: Ctx, key: string, sp: Record<string, string | undefined>) {
   const def = getReport(key);
   if (!can(ctx.user, def.perm)) throw forbidden();
-  const params = await resolveParams(ctx, sp);
+  const params = await resolveParams(ctx, sp, { noBranch: def.noBranch });
   const rows = await def.run(params);
   const columns = def.columns(params);
   const totals: Record<string, number> = {};

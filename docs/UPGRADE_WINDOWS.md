@@ -1,4 +1,4 @@
-# Upgrading to OryxPOS 1.5 on Windows (from 1.1, 1.2, 1.3 or 1.4)
+# Upgrading to OryxPOS 1.7 on Windows (from 1.1, 1.2, 1.3, 1.4, 1.5 or 1.6)
 
 This keeps all your products, sales, customers and settings. The upgrade only **adds** new
 tables and columns, and it runs as one transaction: if anything goes wrong, the database is left
@@ -8,7 +8,7 @@ Time needed: about 10 minutes.
 
 ## Before you start
 
-- Your old POS folder (version 1.1 to 1.4) with its `.env` file.
+- Your old POS folder (version 1.1 to 1.6) with its `.env` file.
 - PostgreSQL running as before (the POS worked yesterday = it is running).
 - Node.js 20 or newer (`node -v` in a Command Prompt shows the version).
 
@@ -16,14 +16,14 @@ Time needed: about 10 minutes.
 
 1. **Stop the old POS.** Close the Command Prompt window that runs `npm start` or `npm run dev`
    (or press `Ctrl+C` in it).
-2. **Unzip version 1.5 into a new folder**, for example `C:\OryxPOS-1.5`. Open the `source` folder
+2. **Unzip version 1.7 into a new folder**, for example `C:\OryxPOS-1.7`. Open the `source` folder
    inside it: that is the new POS folder (it contains `package.json` and `upgrade-windows.cmd`).
    Keep the old folder until you have checked that everything works.
 3. **Copy your `.env` file** from the old POS folder into the new POS folder.
 4. **Double-click `upgrade-windows.cmd`** in the new POS folder. It will:
-   1. install the packages,
+   1. install the packages (and add an `APP_SECRET` to `.env` if it has none),
    2. back up the database into the `backups` folder,
-   3. upgrade the database to 1.5.0 (from an older version it applies each step in order),
+   3. upgrade the database to 1.7.0 (from an older version it applies each step in order),
    4. build the app.
 
    Wait until it says **Done**. If Windows asks whether to allow Node.js through the firewall,
@@ -32,6 +32,23 @@ Time needed: about 10 minutes.
    opens the app window). For desktop shortcuts and automatic start with Windows, double-click
    `install-windows.cmd` once: with your `.env` in place it keeps your database and only adds the
    shortcuts. You can also still run `npm start` and open <http://localhost:3000>.
+
+   **New in 1.7:** a bill preview opens after every sale (you can switch it off in Settings > POS).
+   New: **Cash & bank** in the menu. Open it once and check the two starting accounts ("Cash in
+   hand" and "Bank account"): enter each one's **opening balance and date**, rename the bank
+   account, and under *Payment methods and accounts* check which account each payment method pays
+   into. Your past sales and payments already appear in the cash book. Also new: Family and
+   Wholesale prices (Settings > Price levels), quotations (Sales > Quotations), cheques, fixed
+   assets, the daybook, cash flow statement and balance sheet (Reports), customer follow-ups
+   (Customers > Follow-ups) and shipping labels (on a sale).
+
+   **New in 1.6:** every sale's invoice is saved as a PDF (Preview, Download and Share on the
+   completion screen); the communication log is under Sales > Communication log. Nothing else
+   changes until you set it up: automatic WhatsApp and SMS stay off until the Super Admin enters
+   the provider details in **Settings > Communications** (see "Communications" in the user guide),
+   and automatic exchange rates stay off until switched on in Settings > Currencies. Check each
+   branch's **Country** under Settings > Branches (empty means Qatar; set Sri Lanka branches to LK).
+   Keep the `.env` file safe: its `APP_SECRET` unlocks the saved WhatsApp and SMS credentials.
 
    **New in 1.5:** digital bills on WhatsApp are switched on, with paper still the default.
    After a sale, type the customer's mobile number and press **WhatsApp**: WhatsApp opens with the

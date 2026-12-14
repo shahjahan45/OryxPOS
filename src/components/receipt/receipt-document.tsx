@@ -189,7 +189,7 @@ function Thermal({ d, s }: { d: ReceiptData; s: ReceiptDesign }) {
       {(s.return_policy || s.footer_text || d.branch.footer || s.notes) && <Rule />}
       <footer style={{ textAlign: "center" }}>
         {s.notes && <div style={{ whiteSpace: "pre-line", marginBottom: "0.3em" }}>{s.notes}</div>}
-        {s.return_policy && <div style={{ whiteSpace: "pre-line", fontSize: "0.88em", marginBottom: "0.3em" }}>{s.return_policy}</div>}
+        {s.return_policy && <div style={{ fontSize: "0.88em", marginBottom: "0.3em" }}><div style={{ fontWeight: 700, letterSpacing: "0.06em", textTransform: "uppercase" }}>{L("receipt.return_policy")}</div><div style={{ whiteSpace: "pre-line" }}>{s.return_policy}</div></div>}
         {d.branch.footer && <div style={{ whiteSpace: "pre-line" }}>{d.branch.footer}</div>}
         {s.footer_text && <div style={{ whiteSpace: "pre-line", fontWeight: 600 }}>{s.footer_text}</div>}
       </footer>
@@ -315,7 +315,7 @@ function ThermalElegant({ d, s }: { d: ReceiptData; s: ReceiptDesign }) {
 
       <footer style={{ textAlign: "center", marginTop: "0.5em" }}>
         {s.notes && <div style={{ whiteSpace: "pre-line", marginBottom: "0.3em" }}>{s.notes}</div>}
-        {s.return_policy && <div style={{ whiteSpace: "pre-line", fontSize: "0.85em", marginBottom: "0.35em" }}>{s.return_policy}</div>}
+        {s.return_policy && <div style={{ fontSize: "0.85em", marginBottom: "0.35em" }}><div style={{ fontWeight: 700, letterSpacing: "0.06em", textTransform: "uppercase" }}>{L("receipt.return_policy")}</div><div style={{ whiteSpace: "pre-line" }}>{s.return_policy}</div></div>}
         {d.branch.footer && <div style={{ whiteSpace: "pre-line" }}>{d.branch.footer}</div>}
         {s.footer_text && <div style={{ whiteSpace: "pre-line", fontFamily: SANS, fontWeight: 700, fontSize: "1.12em", marginTop: "0.2em" }}>{s.footer_text}</div>}
       </footer>
@@ -466,7 +466,7 @@ function ThermalMarket({ d, s }: { d: ReceiptData; s: ReceiptDesign }) {
 
       <footer style={{ textAlign: "center", marginTop: "0.4em" }}>
         {s.notes && <div style={{ whiteSpace: "pre-line", marginBottom: "0.3em" }}>{s.notes}</div>}
-        {s.return_policy && <div style={{ whiteSpace: "pre-line", ...small, marginBottom: "0.3em" }}>{s.return_policy}</div>}
+        {s.return_policy && <div style={{ ...small, marginBottom: "0.3em" }}><div style={{ fontWeight: 700, letterSpacing: "0.06em", textTransform: "uppercase" }}>{L("receipt.return_policy")}</div><div style={{ whiteSpace: "pre-line" }}>{s.return_policy}</div></div>}
         {d.branch.footer && <div style={{ whiteSpace: "pre-line" }}>{d.branch.footer}</div>}
         <div style={{ whiteSpace: "pre-line", fontFamily: SANS, fontWeight: 700, fontSize: "1.08em" }}>{s.footer_text || L("receipt.thank_you")}</div>
       </footer>

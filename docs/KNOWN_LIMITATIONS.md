@@ -21,6 +21,61 @@ These were not provided, so each is a **setting with a neutral default**, never 
 
 Loyalty points were not requested and are not included. Dark mode was added in v1.2.
 
+## Bill preview, price levels, cash & bank and statements in v1.7.0
+
+* **RTBMS / BMS comparison.** rtbms.com only shows a sign-in page to the public, so the comparison
+  used your photos of BMS and the feature names on its site. Layout and workflow were matched;
+  nothing of its branding was copied.
+* **Balance sheet.** "Retained profit and opening balances" is the balancing figure: OryxPOS does not
+  know your equity, loans or other balances from before you started using it. Tax payable and
+  loans are not on the balance sheet. Uncleared cheques are still part of customer and supplier
+  balances until they clear.
+* **Cash flow statement.** Start and end balances are shown only for the whole business (all
+  branches), because shared bank accounts belong to every branch. A single branch shows its money
+  in and out and the net change.
+* **Accounts are not double-entry books.** Cash & bank, the daybook and the statements are built from
+  your sales, payments, expenses and vouchers. There is no chart of accounts or journal entries;
+  your accountant can export everything to Excel.
+* **Depreciation** is straight-line by whole months (bought in March, it starts in April). Other
+  methods are not available.
+* **Quotations** are in the main currency only and never reserve stock. When a quotation is billed,
+  today's prices are used and the POS shows what changed.
+* **Shipping labels** take the address from the customer record. Text corrected on the label screen
+  is not saved; fix the customer's address to keep it. There is no courier integration or tracking
+  number.
+* **Customer follow-ups** have no automatic SMS or WhatsApp reminder to the customer; the call and
+  WhatsApp links open your phone or WhatsApp.
+* **Payroll and AI bill scanning** from the BMS list are not in this version.
+
+## WhatsApp API, SMS, PDF invoices and currencies in v1.6.0
+
+* **No real provider was available for testing.** WhatsApp Cloud API, Text.lk and Ooredoo were
+  built from their official documentation and tested against simulated services that answer the
+  same way. The first real messages should be checked with a test number before going live.
+* **Ooredoo**: built on the Ooredoo API Platform's documented SMS API (TMF681 v4, OAuth2 client
+  credentials, `countryCode` header). Ooredoo Qatar's separate *Messenger* bulk-SMS product has no
+  public API documentation and is not supported. Confirm with Ooredoo that your account has API
+  access to the SMS product and an approved sender name. [TO CONFIRM]
+* **Text.lk**: needs a Text.lk account with credit and an approved sender ID.
+* **SMS delivery reports are not read back** (neither gateway's delivery callback is connected):
+  an SMS shows *Sent* when the gateway accepts it. The demo data shows a *Delivered* SMS only as an
+  example.
+* **WhatsApp statuses Delivered and Read need a public https address** for Meta's webhook. On a
+  PC in the shop, messages are sent and show *Sent*, then stay there. Meta charges per message;
+  bills outside the 24-hour customer window must use the approved template.
+* **Credentials need `APP_SECRET`.** If `APP_SECRET` changes, saved credentials cannot be read
+  (the page says *Enter again*); type them in again.
+* **Automatic exchange rates** come from ExchangeRate-API's free open service (daily rates, not for
+  trading), fetched only while the POS is in use and only when switched on. Rates are mid-market;
+  set a margin by hand if you want one.
+* **Reports are in the main currency.** Sales in other currencies are converted with the rate saved
+  on each sale. The main currency can only be changed before the first transaction.
+* **Share** of the PDF uses the browser's share sheet, which works on phones and tablets (Chrome,
+  Safari). On Windows PCs the PDF is downloaded instead. Not tried on a real phone.
+* **SMS notices for payments, orders and transactions** have templates and an API
+  (`POST /api/v1/sales/{id}/sms` with `purpose`) but no buttons of their own yet; the till sends the
+  bill SMS.
+
 ## Digital bills in v1.5.0
 
 * **Click-to-send needs one press of Send in WhatsApp.** WhatsApp only allows fully automatic
@@ -33,8 +88,9 @@ Loyalty points were not requested and are not included. Dark mode was added in v
   is then sent as text (items, totals, payment), and as a PDF with automatic sending.
 * **Delivery and read receipts** from WhatsApp are not shown (they need a public webhook address).
   The history shows whether WhatsApp was opened (click-to-send) or the message was accepted (API).
+  *(v1.6 reads them through the webhook when OryxPOS has a public https address.)*
 * **Offline sales**: the digital bill can be sent after the sale has synced (Sales > the sale).
-* **SMS** is still not included.
+* **SMS** is still not included. *(Added in v1.6.)*
 
 ## Supermarket POS and printing in v1.4.0
 
@@ -58,13 +114,12 @@ Loyalty points were not requested and are not included. Dark mode was added in v
 * **Removal approval** applies on both tills, but only when *Removing a scanned item or cancelling
   a bill needs a manager* is switched on (off by default, as before).
 
-## Not included in v1.5.0
+## Not included in v1.7.0
 
 * **Payment terminal / gateway integration.** Not feasible without a chosen provider: every
   terminal (Stripe Terminal, Adyen, SumUp, Verifone, a local bank's device…) has its own SDK,
   contract and certification. Card and wallet payments are recorded with an optional reference.
   Once a provider is chosen this can be added as a payment method type.
-* **SMS** of receipts and statements. Waiting for an SMS provider; email and WhatsApp (v1.5) are included.
 * **Restore from the app.** Restore is a command-line procedure by design (see BACKUP_AND_RESTORE).
 * **Printing without any dialog from a normal browser tab.** Browsers always show the print
   dialog for "browser" printers. The OryxPOS desktop shortcuts (v1.3) open the app with
@@ -76,7 +131,7 @@ Loyalty points were not requested and are not included. Dark mode was added in v
   runs the server never goes offline from itself.
 * **Signing in while the server is unreachable.** Sign-in needs the OryxPOS server. A till that
   is already signed in keeps selling offline.
-* **Live exchange rates.** Rates are entered by hand (no rate feed provider chosen).
+* **Customer statements by SMS or WhatsApp.** Statements go by email; bills go by WhatsApp or SMS.
 * **Direct scale connection** (reading weight from a scale on a serial port). Weighed items are
   sold with scale labels (v1.4) or a typed weight.
 

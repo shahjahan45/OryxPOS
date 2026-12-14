@@ -41,12 +41,12 @@ export function useOnline() {
   return online;
 }
 
-export function OnlineBadge({ pending = 0 }: { pending?: number }) {
+export function OnlineBadge({ pending = 0, iconOnlyOnPhone }: { pending?: number; iconOnlyOnPhone?: boolean }) {
   const online = useOnline();
   return (
-    <span role="status" className={cn("inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium ring-1 ring-inset", online ? "bg-success-soft text-success ring-success/20" : "bg-danger-soft text-danger ring-danger/20")}>
+    <span role="status" aria-label={online ? "Online" : "Offline"} className={cn("inline-flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium ring-1 ring-inset", online ? "bg-success-soft text-success ring-success/20" : "bg-danger-soft text-danger ring-danger/20")}>
       {online ? <Wifi className="h-3.5 w-3.5" /> : <WifiOff className="h-3.5 w-3.5" />}
-      {online ? "Online" : "Offline"}
+      <span className={cn(iconOnlyOnPhone && "hidden sm:inline")}>{online ? "Online" : "Offline"}</span>
       {pending > 0 && <span className="ml-0.5 rounded-full bg-warning px-1.5 text-[10px] text-white">{pending} pending</span>}
     </span>
   );
@@ -57,13 +57,13 @@ export function BranchSwitcher({ compact }: { compact?: boolean }) {
   const router = useRouter();
   const current = branches.find((b) => b.id === user.activeBranchId);
   if (branches.length <= 1) {
-    return <span className="inline-flex items-center gap-1.5 text-[13px] text-muted"><Store className="h-4 w-4" />{current?.name ?? "No branch"}</span>;
+    return <span className="inline-flex min-w-0 items-center gap-1.5 text-[13px] text-muted"><Store className="h-4 w-4 shrink-0" /><span className="truncate">{current?.name ?? "No branch"}</span></span>;
   }
   return (
     <DM.Root>
-      <DM.Trigger className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-line bg-surface px-2.5 text-[13px] font-medium hover:bg-surface-2">
+      <DM.Trigger className="inline-flex h-9 min-w-0 items-center gap-1.5 rounded-lg border border-line bg-surface px-2.5 text-[13px] font-medium hover:bg-surface-2">
         <Store className="h-4 w-4 text-muted" />
-        <span className={cn("max-w-40 truncate", compact && "max-w-24")}>{current?.name ?? "Select branch"}</span>
+        <span className={cn("max-w-24 truncate sm:max-w-40", compact && "sm:max-w-24")}>{current?.name ?? "Select branch"}</span>
         <ChevronDown className="h-3.5 w-3.5 text-muted" />
       </DM.Trigger>
       <DM.Portal>
@@ -318,10 +318,10 @@ export function AppShell({ children, savedTheme }: { children: React.ReactNode; 
           Search products, invoices, customers…
           <kbd className="kbd pointer-events-none absolute right-2 top-1/2 -translate-y-1/2">Ctrl K</kbd>
         </button>
-        <div className="ml-auto flex items-center gap-1.5 sm:gap-2">
+        <div className="ml-auto flex shrink-0 items-center gap-1 sm:gap-2">
           <button type="button" onClick={() => setPalette(true)} className="rounded-md p-2 text-muted hover:bg-surface-2 hover:text-ink md:hidden" aria-label="Search"><Search className="h-5 w-5" /></button>
           <NotificationBell />
-          <OnlineBadge />
+          <OnlineBadge iconOnlyOnPhone />
           <ThemeToggle className="hidden sm:inline-flex" />
           <UserMenu />
         </div>

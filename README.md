@@ -1,9 +1,9 @@
-# OryxPOS v1.5.0
+# OryxPOS v1.7.0
 
 OryxPOS is a multi-branch point of sale and back-office web app: fast touch/keyboard/barcode selling with
 offline mode, receipts, returns, cash registers with X/Z reports, products and stock across
 branches, purchasing, customers and suppliers with statements, expenses, a live dashboard,
-29 exportable reports, role-based permissions, an audit trail and a customer self-service portal.
+32 exportable reports, role-based permissions, an audit trail and a customer self-service portal.
 Version 1.1 adds product variants, batch/expiry tracking (FEFO), purchase orders, barcode labels,
 foreign-currency payments, staff commissions, email (receipts, statements, orders, password
 reset), two-factor sign-in and editable interface language/direction. Version 1.2 adds a redesigned
@@ -19,10 +19,20 @@ always-visible cart and checkout), a **POS home** dashboard for cashiers, printe
 terminal (58/80 mm, A4/A5, labels) with preview, a supermarket receipt layout and smoother
 animations. Version 1.5 adds **paperless digital bills on WhatsApp**: after a sale the cashier types
 the customer's mobile number and the bill goes to their WhatsApp (click-to-send with no set-up, or
-automatic through the WhatsApp Business API). See `docs/CHANGELOG.md`.
+automatic through the WhatsApp Business API). Version 1.6 saves every invoice as a **PDF** (preview,
+print, download, share), adds **branch currencies** with optional automatic exchange rates,
+**WhatsApp Cloud API** sending with delivery statuses, **SMS** through Text.lk (Sri Lanka) and
+Ooredoo (Qatar), encrypted provider credentials for the Super Admin, and a **communication log**
+with filters, export and safe retry. Messages are sent in the background, so they never slow down
+a sale. Version 1.7 shows a **bill preview** after every sale (switch layout, print, share), adds
+**price levels** (Default, Family, Wholesale) and **quotations** that turn into bills on the POS,
+**Cash & bank** (cash, bank and wallet accounts, cash book, transfers, cheques, other income, owner
+capital and drawings, fixed assets with depreciation), the **daybook, cash flow statement, balance
+sheet and income statement**, **customer follow-ups** with visit history, **shipping labels** and a
+**cash count history** by note and coin. See `docs/CHANGELOG.md`.
 
 **New Windows PC?** Double-click `install-windows.cmd` (see [docs/INSTALLATION.md](docs/INSTALLATION.md#windows-pc-one-click)).
-**Upgrading from 1.1 to 1.4 on Windows?** Follow [docs/UPGRADE_WINDOWS.md](docs/UPGRADE_WINDOWS.md)
+**Upgrading from 1.1 to 1.6 on Windows?** Follow [docs/UPGRADE_WINDOWS.md](docs/UPGRADE_WINDOWS.md)
 (double-click `upgrade-windows.cmd`; your data is kept).
 
 Sign-in pages: back office `http://localhost:3000/login`, cashiers `http://localhost:3000/cashier`

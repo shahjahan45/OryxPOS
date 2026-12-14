@@ -28,7 +28,7 @@ export default async function ReportPage({ params, searchParams }: { params: Pro
   const sp = await searchParams;
   const [r, settings] = await Promise.all([runReport(ctx, key, sp), getSettings()]);
   const branches = ctx.user.branchIds.length;
-  const scope = !sp.branch || sp.branch === "current" ? "Current branch" : sp.branch === "all" ? (branches > 1 ? "All my branches" : "All branches") : "Selected branch";
+  const scope = def.noBranch ? "Whole business" : !sp.branch || sp.branch === "current" ? "Current branch" : sp.branch === "all" ? (branches > 1 ? "All my branches" : "All branches") : "Selected branch";
   const qs = new URLSearchParams(Object.entries({ from: r.params.from, to: r.params.to, branch: sp.branch, group: sp.group, q: sp.q }).filter(([, v]) => v) as [string, string][]).toString();
   const rows = r.rows.slice(0, MAX_ROWS);
   const canExport = can(ctx.user, "reports.export");
@@ -43,7 +43,7 @@ export default async function ReportPage({ params, searchParams }: { params: Pro
       case "date": return <D v={v as string} />;
       case "datetime": return <DT v={v as string} />;
       case "badge": return <StatusBadge status={String(v)} />;
-      default: return <span>{String(v)}</span>;
+      default: return String(v).length > 40 ? <span className="block min-w-48 max-w-xs">{String(v)}</span> : <span>{String(v)}</span>;
     }
   };
 
@@ -58,7 +58,7 @@ export default async function ReportPage({ params, searchParams }: { params: Pro
         </div>} />
 
       <div className="no-print mb-4">
-        <PeriodFilter from={r.params.from} to={r.params.to} branch={sp.branch} showDates={!!def.usesDates}
+        <PeriodFilter from={r.params.from} to={r.params.to} branch={sp.branch} showDates={!!def.usesDates} showBranch={!def.noBranch}
           extra={<>
             {def.options && <ReportOption name={def.options.key} label={def.options.label} values={def.options.values} value={sp[def.options.key] ?? def.options.values[0].value} />}
             {key === "stock-movements" && <ReportSearch value={sp.q ?? ""} />}
@@ -81,8 +81,12 @@ export default async function ReportPage({ params, searchParams }: { params: Pro
           <Table>
             <thead><tr>{r.columns.map((c) => <Th key={c.key} align={numeric(c.type) ? "right" : undefined}>{c.label}</Th>)}</tr></thead>
             <tbody>
-              {rows.map((row, i) => (
-                <tr key={i} className={cn("hover:bg-surface-2/60", row._strong ? "bg-surface-2/50 font-semibold" : "")}>
+              {rows.map((row, i) => row._heading ? (
+                <tr key={i} className="bg-surface">
+                  <Td className="pt-5 text-[12px] font-semibold uppercase tracking-wide text-muted" colSpan={r.columns.length}>{String(row[r.columns[0].key])}</Td>
+                </tr>
+              ) : (
+                <tr key={i} className={cn("hover:bg-surface-2/60", row._strong ? "bg-surface-2/50 font-semibold" : "", row._total ? "border-t-2 border-line-strong text-[15px]" : "")}>
                   {r.columns.map((c) => <Td key={c.key} align={numeric(c.type) ? "right" : undefined}>{cell(c.type, row[c.key])}</Td>)}
                 </tr>
               ))}

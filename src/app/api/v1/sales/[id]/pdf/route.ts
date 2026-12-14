@@ -1,21 +1,26 @@
 import { api } from "@/server/request";
-import { getReceiptData } from "@/server/services/receipts";
-import { fileFromUrl } from "@/server/services/files";
-import { invoicePdf } from "@/server/pdf/invoice-pdf";
+import { ensureInvoicePdf, invoiceFileName } from "@/server/services/invoice-documents";
 import { recordReceiptPrint } from "@/server/services/sales";
 
-/** Downloadable PDF invoice (A4 default, or ?format=a5). */
+/**
+ * The sale's saved PDF invoice (A4 default, or ?format=a5). ?inline=1 opens it in the browser for
+ * preview or printing instead of downloading it. The same saved file is returned every time,
+ * unless the invoice changed since (then a new version is saved and returned).
+ */
 export const GET = api({ perm: ["sales.view", "sales.view_own", "pos.sell", "portal.access"] }, async ({ ctx, req, params }) => {
-  const size = new URL(req.url).searchParams.get("format") === "a5" ? "a5" : "a4";
+  const q = new URL(req.url).searchParams;
+  const format = q.get("format") === "a5" ? "a5" : "a4";
+  const inline = q.get("inline") === "1";
   const id = Number(params.id);
-  const { data, design } = await getReceiptData(ctx, id);
-  const logo = design.show_logo ? await fileFromUrl(data.business.logo_url) : null;
-  const pdf = await invoicePdf(data, design, size, logo);
-  await recordReceiptPrint(ctx, id, "pdf").catch(() => {});
-  return new Response(new Uint8Array(pdf), {
+  const doc = await ensureInvoicePdf(ctx, id, format, "updated");
+  if (!inline) await recordReceiptPrint(ctx, id, "pdf").catch(() => {});
+  return new Response(new Uint8Array(doc.pdf), {
     headers: {
       "Content-Type": "application/pdf",
-      "Content-Disposition": `attachment; filename="${data.sale.invoice_no.replace(/[^\w.-]/g, "_")}.pdf"`,
+      "Content-Disposition": `${inline ? "inline" : "attachment"}; filename="${invoiceFileName(doc.invoice_no)}"`,
+      "Content-Length": String(doc.size_bytes),
+      "X-Invoice-Version": String(doc.version),
+      "X-Invoice-SHA256": doc.sha256,
       "Cache-Control": "private, no-store",
     },
   });

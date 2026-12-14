@@ -14,6 +14,7 @@ import { billByToken, listDigitalReceipts, saleDigitalReceipts, sendDigitalRecei
 import { getSettings } from "@/server/settings";
 import { settingsSchemas } from "@/lib/schemas";
 import { resetRateLimits } from "@/server/rate-limit";
+import { drainBackground } from "@/server/background";
 import { ctxFor, makeUser, mainBranch, method, cart, product } from "./helpers";
 
 async function expectError(p: Promise<unknown>, status: number, code?: string) {
@@ -49,6 +50,7 @@ const graph = http.createServer((req, res) => {
 
 beforeAll(async () => {
   resetRateLimits();
+  await sql`delete from app_secrets`; // v1.6 credentials of other test files
   await new Promise<void>((r) => graph.listen(0, "127.0.0.1", () => r()));
   MAIN = await mainBranch();
   admin = await ctxFor(await makeUser("v15.admin", "super_admin", [MAIN]), MAIN);
@@ -84,7 +86,7 @@ describe("v1.5 upgrade", () => {
 
 describe("click-to-send", () => {
   it("prepares the WhatsApp message for a local number, without a link on a local install", async () => {
-    const r = await sendDigitalReceipt(cashier, saleId, { phone: "5512 3456" });
+    const r = await sendDigitalReceipt(cashier, saleId, { phone: "5512 3456", consent: true });
     expect(r.method).toBe("click");
     expect(r.phone).toBe("97455123456");
     expect(r.link).toBeNull();
@@ -102,7 +104,7 @@ describe("click-to-send", () => {
   it("adds a private bill link when a public address is set; the link opens the bill, counts views and expires", async () => {
     await saveSettings(admin, "digital_receipt", { ...(await base()), public_url: "https://pos.example.com/" });
     expect((await base()).public_url).toBe("https://pos.example.com");
-    const r = await sendDigitalReceipt(cashier, saleId, { phone: "+974 5512 3456" });
+    const r = await sendDigitalReceipt(cashier, saleId, { phone: "+974 5512 3456", consent: true });
     expect(r.link).toMatch(/^https:\/\/pos\.example\.com\/bill\/[A-Za-z0-9_-]{24}$/);
     expect(r.message).toContain(r.link!);
     const token = r.link!.split("/bill/")[1];
@@ -119,20 +121,20 @@ describe("click-to-send", () => {
   });
 
   it("refuses bad numbers, other branches' sales and switched-off digital bills", async () => {
-    await expectError(sendDigitalReceipt(cashier, saleId, { phone: "123" }), 422);
-    await expectError(sendDigitalReceipt(cashier, saleId, { phone: "call me" }), 422);
-    await expectError(sendDigitalReceipt(farCashier, saleId, { phone: "55123456" }), 403);
+    await expectError(sendDigitalReceipt(cashier, saleId, { phone: "123", consent: true }), 422);
+    await expectError(sendDigitalReceipt(cashier, saleId, { phone: "call me", consent: true }), 422);
+    await expectError(sendDigitalReceipt(farCashier, saleId, { phone: "55123456", consent: true }), 403);
     await saveSettings(admin, "digital_receipt", { ...(await base()), enabled: false });
-    await expectError(sendDigitalReceipt(cashier, saleId, { phone: "55123456" }), 409, "DIGITAL_BILLS_OFF");
+    await expectError(sendDigitalReceipt(cashier, saleId, { phone: "55123456", consent: true }), 409, "DIGITAL_BILLS_OFF");
     await saveSettings(admin, "digital_receipt", { ...(await base()), enabled: true });
   });
 
   it("saves the number on a named customer that has none, never on the walk-in customer", async () => {
-    const r = await sendDigitalReceipt(cashier, customerSale, { phone: "3312 3456" });
+    const r = await sendDigitalReceipt(cashier, customerSale, { phone: "3312 3456", consent: true });
     expect(r.saved_to_customer).toBe(true);
     const [c] = await sql`select phone from customers where id = ${customerId}`;
     expect(c.phone).toBe("+974 3312 3456");
-    const r2 = await sendDigitalReceipt(cashier, customerSale, { phone: "5512 0000" });
+    const r2 = await sendDigitalReceipt(cashier, customerSale, { phone: "5512 0000", consent: true });
     expect(r2.saved_to_customer).toBe(false); // an existing number is never overwritten
     const [walkIn] = await sql`select phone from customers where is_walk_in limit 1`;
     expect(walkIn.phone ?? "").toBe("");
@@ -144,15 +146,18 @@ describe("automatic sending (WhatsApp Business API)", () => {
     expect(() => settingsSchemas.digital_receipt.parse({ ...SETTINGS_INPUT, whatsapp_mode: "api", api_phone_number_id: "" })).toThrow();
     await saveSettings(admin, "digital_receipt", { ...(await base()), whatsapp_mode: "api", api_phone_number_id: "1234567890", api_template: "digital_bill", api_language: "en" });
     delete process.env.WHATSAPP_TOKEN;
-    await expectError(sendDigitalReceipt(cashier, saleId, { phone: "55123456" }), 409, "WHATSAPP_NOT_SET_UP");
+    await expectError(sendDigitalReceipt(cashier, saleId, { phone: "55123456", consent: true }), 409, "WHATSAPP_NOT_SET_UP");
   });
 
   it("uploads the bill PDF and sends the approved template with it", async () => {
     process.env.WHATSAPP_TOKEN = "test-token";
     process.env.WHATSAPP_API_BASE = `http://127.0.0.1:${(graph.address() as AddressInfo).port}/v21.0`;
     calls.length = 0;
-    const r = await sendDigitalReceipt(cashier, saleId, { phone: "55123456" });
-    expect(r).toMatchObject({ method: "api", status: "sent", wa_url: null });
+    const r = await sendDigitalReceipt(cashier, saleId, { phone: "55123456", consent: true });
+    // v1.6: queued and sent in the background; the till gets the message id for the live status
+    expect(r).toMatchObject({ method: "api", status: "pending", wa_url: null });
+    expect(r.message_id).toBeGreaterThan(0);
+    await drainBackground();
     expect(calls.map((c) => c.path)).toEqual(["/v21.0/1234567890/media", "/v21.0/1234567890/messages"]);
     expect(calls.every((c) => c.auth === "Bearer test-token")).toBe(true);
     expect(calls[0].type).toMatch(/^multipart\/form-data/);
@@ -167,9 +172,14 @@ describe("automatic sending (WhatsApp Business API)", () => {
 
   it("reports WhatsApp's own error and keeps the failed attempt", async () => {
     fail = true;
-    const e = await expectError(sendDigitalReceipt(cashier, saleId, { phone: "55123456" }), 502, "WHATSAPP_FAILED");
-    expect((e as AppError).message).toContain("Template name does not exist");
+    // v1.6: the sale screen is never blocked; the failure is recorded on the message and the digital bill
+    const r = await sendDigitalReceipt(cashier, saleId, { phone: "55123456", consent: true, resend: true });
+    expect(r.status).toBe("pending");
+    await drainBackground();
     fail = false;
+    const [m] = await sql`select status, error from messages where id = ${r.message_id}`;
+    expect(m.status).toBe("failed");
+    expect(m.error).toContain("Template name does not exist");
     const [row] = await sql`select status, error from digital_receipts where sale_id = ${saleId} order by id desc limit 1`;
     expect(row.status).toBe("failed");
     expect(row.error).toContain("Template name");

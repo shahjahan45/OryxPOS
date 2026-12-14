@@ -7,9 +7,8 @@ import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Field, Input, Textarea } from "@/components/ui/input";
 import { api, ApiError } from "@/lib/api-client";
-import { useMoney } from "@/components/app/app-context";
-
-const DENOMS = [100, 50, 20, 10, 5, 2, 1, 0.5, 0.25, 0.1, 0.05, 0.01];
+import { useApp, useMoney } from "@/components/app/app-context";
+import { denominationsFor } from "@/lib/denominations";
 
 export function CloseRegisterForm({ sessionId, expected, defaultOpen }: { sessionId: number; expected: number; defaultOpen?: boolean }) {
   const [open, setOpen] = React.useState(!!defaultOpen);
@@ -19,6 +18,8 @@ export function CloseRegisterForm({ sessionId, expected, defaultOpen }: { sessio
   const [busy, setBusy] = React.useState(false);
   const [err, setErr] = React.useState<string>();
   const money = useMoney();
+  const { currency } = useApp();
+  const DENOMS = React.useMemo(() => denominationsFor(currency.code), [currency.code]);
   const router = useRouter();
   const fromDenoms = DENOMS.reduce((a, d) => a + d * (Number(counts[String(d)]) || 0), 0);
   const counted = manual !== "" ? Number(manual) : Math.round(fromDenoms * 100) / 100;
